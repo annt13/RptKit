@@ -99,6 +99,7 @@ await show(); check('no file said', /đường dẫn|Chọn file/.test(await ale
 await form.getByLabel('Đường dẫn file dữ liệu').fill('C:\\khong\\co.xml'); await show()
 await page.waitForFunction(() => /Không tìm thấy/.test(document.querySelector('[role=dialog] [role=alert]')?.textContent), null, { timeout: 30000 }).catch(() => {})
 check('missing file said, preview unchanged', /Không tìm thấy file/.test(await alert()) && /dữ liệu giả/.test(await status()), await alert())
+check('the preview shown before can still be saved', (await handlers.get('rpt.call')({ cmd: 'pdf', args: '{}' }, { panel: { id: '?1' } })).data?.startsWith('JVBER'))
 await form.getByLabel('Đường dẫn file dữ liệu').fill('"' + xml + '"'); await show()
 check('real data by path', (await shown(/dữ liệu THẬT từ du lieu\.xml/)) && (await drawn()) && (await form.count()) === 0, await status())
 await page.screenshot({ path: 'source-a-xml.png' })

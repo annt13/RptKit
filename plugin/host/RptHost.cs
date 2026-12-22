@@ -64,8 +64,7 @@ static class Program {
   static readonly Dictionary<string, Preview> Previews = new Dictionary<string, Preview>();
   static object ShowPreview(string cmd, string key, Dict r) {
     if (cmd == "preview") {
-      Previews.Remove(key);
-      var made = new Preview(r);
+      var made = new Preview(r); // a failure leaves the preview shown before as it was
       Previews[key] = made;
       return made.Info();
     }

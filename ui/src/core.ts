@@ -153,6 +153,8 @@ export async function start() {
   report.onProgress = (done) => say(`Đang mở… ${Math.round(done * 100)}%`)
   report.onWarning = fail
   report.onReload = (m, lost) => {
+    // The new worker holds no preview; asking it to drop one could drop the one being made right now.
+    if (state.preview) { state.preview = null; view.replaceChildren(paper) }
     show(m)
     if (lost) fail('Crystal vừa khởi động lại; thay đổi cuối cùng chưa kịp ghi nhận. Hãy kiểm tra lại.')
   }
