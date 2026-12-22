@@ -34,8 +34,10 @@ export type Param = {
   /** Why it cannot be changed here. */
   fixed: string | null
 }
+export type Condition = { t: number; ds?: string; group?: number; formula?: string }
+export type Running = { name: string; ds: string; how: number; eval: Condition; reset: Condition }
 export type Table = { name: string; alias: string; fields: number; kind: string; xml: boolean; at: string }
-export type Data = { filter: string; groupFilter: string; groups: Group[]; sorts: Sort[]; params: Param[]; tables: Table[]; subs: string[] }
+export type Data = { filter: string; groupFilter: string; groups: Group[]; sorts: Sort[]; params: Param[]; tables: Table[]; subs: string[]; running: Running[] }
 type Undoable = { canUndo: boolean; canRedo: boolean }
 export type Model = Undoable & {
   width: number; height: number; margins: number[]

@@ -634,6 +634,9 @@ partial class Doc {
         var text = (string)op["text"];
         var error = Check(name, text);
         if (error != null) throw new Exception(error);
+        var counted = RunningNaming("{@" + name + "}");
+        if (counted != null && UsesTotals(text, new HashSet<string>(StringComparer.OrdinalIgnoreCase)))
+          throw new Exception("Running total #" + counted + " đang dùng @" + name + " nên công thức này không được dùng tổng hay running total.");
         touched.Formulas.Add(name);
         var was = FindFormula(name).Text ?? "";
         return new Step {
@@ -769,7 +772,8 @@ partial class Doc {
       } else {
         var source = data.FindFieldByFormulaForm(ds);
         if (source == null) throw new Exception("Field not found: " + ds);
-        o = new FieldObjectClass {
+        if (source.FormulaForm.StartsWith("{#")) o = RunningText(source, font);
+        else o = new FieldObjectClass {
           Kind = CrReportObjectKindEnum.crReportObjectKindField, DataSource = source.FormulaForm,
           FieldValueType = source.Type == CrFieldValueTypeEnum.crFieldValueTypeUnknownField ? CrFieldValueTypeEnum.crFieldValueTypeStringField : source.Type,
           FontColor = font
@@ -780,7 +784,7 @@ partial class Doc {
     if (op.ContainsKey("copy") || op.ContainsKey("clip")) RefuseFixed(o);
     else if (BrokenFormula(o) != null) throw new Exception(WhyFixed(o));
     var i = 1;
-    var prefix = op.ContainsKey("shape") ? ((string)op["shape"] == "box" ? "Box" : "Line") : ds == null ? "Text" : "Field";
+    var prefix = op.ContainsKey("shape") ? ((string)op["shape"] == "box" ? "Box" : "Line") : o is RasTextObject ? "Text" : "Field";
     if (op.ContainsKey("copy") || op.ContainsKey("clip")) prefix = o.Name.TrimEnd('0', '1', '2', '3', '4', '5', '6', '7', '8', '9');
     while (defs.ReportDefinition.FindObjectByName(prefix + i) != null) i++;
     var name = prefix + i;
@@ -792,6 +796,7 @@ partial class Doc {
     o.Left = x; o.Top = y;
     touched.Objects.Add(name);
     added.Add(name);
+    if (ShowsRunning(o)) return PlaceRunning(o, section, name);
     return new Step {
       Do = () => AddTo(o, section),
       Undo = () => defs.ReportObjectController.Remove(Find(name))
@@ -950,6 +955,8 @@ partial class Doc {
     var name = (string)op["name"];
     var f = FindFormula(name);
     if (f == null) throw new Exception("Formula not found: " + name);
+    var total = RunningNaming("{@" + name + "}");
+    if (total != null) throw new Exception("Running total #" + total + " đang dùng @" + name + ".");
     // Crystal would quietly delete every field that shows it.
     if (f.UseCount > 0) throw new Exception("Công thức @" + name + " đang được dùng trên report. Hãy xóa các field dùng nó trước.");
     var form = "{@" + name + "}";

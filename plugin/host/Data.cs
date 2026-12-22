@@ -68,6 +68,7 @@ partial class Doc {
     foreach (ISCRTable t in db.Database.Tables)
       foreach (ISCRField f in t.DataFields) list.Add(new Dict { { "ds", f.FormulaForm }, { "type", TypeName(f.Type) } });
     foreach (var p in Parameters()) list.Add(new Dict { { "ds", p.FormulaForm }, { "type", TypeName(p.Type) } });
+    foreach (var r in RunningTotals()) list.Add(new Dict { { "ds", r.FormulaForm }, { "type", TypeName(r.Type) } });
     return list;
   }
   /** The main report also lists the parameters of its subreports; those are left out. */
@@ -111,7 +112,7 @@ partial class Doc {
     return new Dict {
       { "filter", FilterText(def.RecordFilter) }, { "groupFilter", FilterText(def.GroupFilter) },
       { "groups", groups }, { "sorts", RecordSorts().Select(s => new Dict { { "ds", s.Key }, { "dir", s.Value } }).ToList() },
-      { "params", Parameters().Select(ParameterInfo).ToList() }, { "tables", tables },
+      { "params", Parameters().Select(ParameterInfo).ToList() }, { "tables", tables }, { "running", RunningList() },
       // Not GetSubreportNames: it also lists leftovers that are on no page, which Crystal drops when it saves.
       { "subs", AllObjects().OfType<ISCRSubreportObject>().Select(o => o.SubreportName).Distinct().ToList() }
     };
@@ -206,10 +207,7 @@ partial class Doc {
     foreach (ISCRSort s in def.Sorts) if (s.SortField != null) put(s.SortField.FormulaForm);
     foreach (Group g in def.Groups) put(g.ConditionField.FormulaForm);
     foreach (ISCRField f in def.SummaryFields) put(f.FormulaForm);
-    foreach (ISCRField f in def.RunningTotalFields) {
-      var r = f as ISCRRunningTotalField;
-      if (r != null && r.SummarizedField != null) put(r.SummarizedField.FormulaForm);
-    }
+    foreach (var s in RunningUsage()) put(s);
     return all.ToString();
   }
 
@@ -235,12 +233,14 @@ partial class Doc {
         // SDK bug: removing a subreport corrupts memory, and these sections go with the group.
         if (GroupSections(index).SelectMany(s => s.ReportObjects.Cast<ISCRReportObject>()).Any(o => o.Kind == CrReportObjectKindEnum.crReportObjectKindSubreport))
           throw new Exception("Vùng đầu/cuối của nhóm này có subreport, Crystal SDK sẽ bị lỗi khi xóa. Hãy chuyển subreport đi bằng Crystal Designer trước.");
+        RequireGroupFree(index);
         return Structural(touched, false, () => data.GroupController.Remove(data.DataDefinition.Groups[index]));
       }
       case "summary": return PlanSummary(op, touched, added);
       case "paramAdd": case "paramEdit": return PlanParameter(op, touched);
       case "paramDelete": return PlanParameterDelete(op, touched);
       case "schema": return PlanSchema(op, touched);
+      case "runningAdd": case "runningEdit": case "runningDelete": return PlanRunning(op, touched);
     }
     throw new Exception("Unknown edit: " + op["op"]);
   }

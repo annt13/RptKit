@@ -13,6 +13,7 @@ import { Input } from '@/components/ui/input'
 import { Textarea } from '@/components/ui/textarea'
 import { NativeSelect } from '@/components/ui/native-select'
 import { cn } from '@/lib/utils'
+import { RunningTotals } from './Running'
 
 const DATES: [number, string][] = [[0, 'Từng ngày'], [1, 'Tuần'], [2, 'Hai tuần'], [3, 'Nửa tháng'], [4, 'Tháng'], [5, 'Quý'], [6, 'Nửa năm'], [7, 'Năm'], [8, 'Giây'], [9, 'Phút'], [10, 'Giờ'], [11, 'Sáng/chiều']]
 const TOTALS: [number, string][] = [[0, 'Tổng (Sum)'], [6, 'Đếm (Count)'], [9, 'Đếm không trùng'], [1, 'Trung bình'], [4, 'Lớn nhất'], [5, 'Nhỏ nhất']]
@@ -58,7 +59,7 @@ export function DataPanel() {
   const { data, scope } = state.model
   return (
     <>
-      <datalist id="ds">{core.fieldNames().map((value, i) => <option key={i} value={value} />)}</datalist>
+      <datalist id="ds">{core.fieldNames().filter((v) => !v.startsWith('{#')).map((value, i) => <option key={i} value={value} />)}</datalist>
       <Group title="Điều kiện lọc" sum={drafts.has('filter') || drafts.has('groupFilter') ? <span className="text-warning">Chưa áp dụng</span> : many([data.filter, data.groupFilter].filter((x) => x.trim()).length, 'điều kiện')}>
         <FilterBox isGroup={false} />
         {data.groupFilter.trim() || drafts.has('groupFilter') ? <FilterBox isGroup /> : <Adder id="groupFilter" text="Thêm lọc nhóm"><FilterBox isGroup /></Adder>}
@@ -66,6 +67,7 @@ export function DataPanel() {
       <Group title="Sắp xếp" sum={many(data.sorts.length, 'field')}><Sorts /></Group>
       <Group title="Nhóm" sum={data.groups.map((g) => shortName(g.ds)).join(', ') || 'Không có'}><Groups /></Group>
       <Group title="Tổng cộng" sum={many(totals().length, 'field')}><Totals /></Group>
+      <Group title="Running total" sum={many(data.running.length, 'running total')}><RunningTotals /></Group>
       <Group title="Parameter" sum={many(data.params.length, 'parameter')}><Params /></Group>
       <Group title="Nguồn dữ liệu" sum={data.tables[0]?.at.split(/[\\/]/).at(-1) || many(data.tables.length, 'bảng')}><Source /></Group>
       {scope === null && (
