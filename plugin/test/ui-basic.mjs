@@ -62,7 +62,7 @@ check('inline text', (await info(name)).text === 'Tiêu đề thử nghiệm')
 const n0 = await page.locator('.o').count()
 await page.keyboard.press('Control+d'); await quiet(); check('duplicate', await page.locator('.o').count() === n0 + 1)
 await page.keyboard.press('Delete'); await quiet(); check('delete', await page.locator('.o').count() === n0)
-await page.click('#tabs button:nth-child(3)'); await page.waitForTimeout(100); await page.screenshot({ path: '3-fields.png' })
+await page.click('#list-tabs button:nth-child(1)'); await page.waitForTimeout(100); await page.screenshot({ path: '3-fields.png' })
 const item = page.locator('.item').first()
 if (await item.count()) { await item.dblclick(); await quiet(); check('add field', await page.locator('.o').count() === n0 + 1) }
 const secs = await page.evaluate(() => [...document.querySelectorAll('.sec')].map((s) => ({ n: s.dataset.sec, h: parseFloat(s.style.height) })))
@@ -72,9 +72,9 @@ if (to) {
   await page.mouse.move(a.x + 5, a.y + 5); await page.mouse.down(); await page.mouse.move(a.x + 8, z.y + 7, { steps: 6 }); await page.mouse.up(); await quiet()
   check('move to another section, same name', (await info(name))?.sec === to.n || `h ${a.height}/${to.h}` && a.height > to.h)
 }
-await page.click('#tabs button:nth-child(4)'); await page.waitForTimeout(100)
+await page.click('#list-tabs button:nth-child(3)'); await page.waitForTimeout(100)
 if (await page.locator('.item').count()) {
-  await page.locator('.item').first().click(); await page.fill('textarea.code', 'if then ('); await page.click('text=Kiểm tra'); await page.waitForTimeout(400)
+  await page.locator('.item').first().click(); await page.fill('textarea.code', 'if then ('); await page.click('[aria-label="Kiểm tra cú pháp"]'); await page.waitForTimeout(400)
   check('bad formula reported', (await page.locator('.err').count()) === 1); await page.screenshot({ path: '4-formula.png' })
 }
 await page.evaluate(() => window.flushAll()); check('bytes handed back', edits > 0)

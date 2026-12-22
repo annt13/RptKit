@@ -1,57 +1,72 @@
-import { AlignCenter, AlignJustify, AlignLeft, AlignRight, Bold, Italic, Underline } from 'lucide-react'
+import {
+  AlignCenter, AlignEndVertical, AlignHorizontalSpaceAround, AlignJustify, AlignLeft, AlignRight, AlignStartHorizontal, AlignStartVertical, AlignVerticalSpaceAround,
+  Bold, CopyPlus, Italic, MousePointerClick, MoveHorizontal, MoveVertical, PanelBottom, PanelLeft, PanelRight, PanelTop, Trash2, Underline, X
+} from 'lucide-react'
+import type * as React from 'react'
 import * as core from '@/core'
 import { state, objects, edit, setProps, setOps, sectionOf } from '@/core'
 import type { Fmt, Obj } from '@/lib/report'
-import { CM, KINDS, SECTIONS, hasFont, isDrawing } from '@/lib/constants'
+import { CM, KINDS, hasFont, isDrawing } from '@/lib/constants'
+import { Button } from '@/components/ui/button'
 import {
-  Btn, Check, CodeArea, ColorField, Field, Flag, Group, Line, Note, NumberField, Row, Select, SmallText, TextBox, Title, ctrlEnter
+  Block, Btn, Check, CodeArea, ColorField, Field, Flag, Group, Head, Line, Note, NumberField, NumberIn, Row, Segments, Select, SmallText, TextBox, Unsaved, ctrlEnter
 } from '@/components/common'
-import { useRef } from 'react'
+import { useRef, useState } from 'react'
 
 /** A condition formula with ready-made examples; value null means the chosen objects differ. */
 function Condition({ label, value, set, examples }: { label: string; value: string | null | undefined; set: (text: string) => unknown; examples: [string, string][] }) {
   const area = useRef<HTMLTextAreaElement>(null)
+  const [dirty, setDirty] = useState(false)
+  const was = value ?? ''
+  const put = (text: string) => { area.current!.value = text; setDirty(text !== was) }
+  // The box is made anew once the report has the text; a refused one stays, still unapplied.
   const apply = () => set(area.current!.value.trim())
   const { readOnly } = state
   return (
     <>
       <Note>{label}</Note>
-      <CodeArea key={value ?? '\u0000'} areaRef={area} defaultValue={value ?? ''} className="small min-h-12"
+      <CodeArea areaRef={area} defaultValue={was} className="small min-h-12" onInput={(v) => setDirty(v !== was)}
         placeholder={value === null ? 'Mỗi đối tượng một khác' : 'Ví dụ: {Table.SoTien} = 0'} onKeyDown={ctrlEnter(apply)} />
-      <Line>
+      {dirty && <Unsaved onUndo={() => put(was)} onApply={apply} disabled={readOnly} />}
+      <Line className="[&>button]:flex-none">
         {examples.map(([text, code]) => <Btn key={text} size="xs" variant="secondary" label={code} disabled={readOnly}
-          onClick={() => { area.current!.value = code; area.current!.focus() }}>{text}</Btn>)}
-        <Btn size="xs" variant="default" label="Áp dụng (Ctrl+Enter)" onClick={apply} disabled={readOnly}>Áp dụng</Btn>
-        <Btn size="xs" label="Bỏ điều kiện" onClick={() => set('')} disabled={readOnly || value === '' || value === undefined}>Bỏ</Btn>
+          onClick={() => { put(code); area.current!.focus() }}>{text}</Btn>)}
+        {was !== '' && <Btn size="xs" variant="ghost" label="Bỏ điều kiện" onClick={() => set('')} disabled={readOnly} />}
       </Line>
     </>
   )
 }
+const summary = (...values: (string | null | undefined)[]) => values.some((v) => v || v === null) ? 'Có' : 'Không có'
 
 function SectionProps({ name }: { name: string }) {
   const s = sectionOf(name)!
   const { readOnly } = state
   const flag = (key: 'npb' | 'npa' | 'keep' | 'blank' | 'under' | 'bottom', text: string) =>
     <Check text={text} value={!!s[key]} set={(v) => edit([{ op: 'section', name: s.name, [key]: v }])} />
+  const printing = [s.npb, s.npa, s.keep, s.blank, s.under, s.bottom].filter(Boolean).length
   const used = [...objects.values()].some((o) => o.sec === s.name || o.sec2 === s.name)
   return (
     <>
-      <Title>{SECTIONS[s.kind]} · {s.name}</Title>
-      <Row label="Cao (cm)"><NumberField value={s.h / CM} set={(v) => edit([{ op: 'section', name: s.name, h: Math.max(core.minHeight(s.name), Math.round(v * CM)) }])} /></Row>
-      <Check text="Ẩn section" value={s.sup} set={(v) => edit([{ op: 'section', name: s.name, sup: v }])} />
-      <Group title="Khi in">
+      <Head kind="Section" name={core.sectionLabel(s)} />
+      <Block title="Kích thước (cm)">
+        <NumberIn wide label="Cao" value={s.h / CM} set={(v) => edit([{ op: 'section', name: s.name, h: Math.max(core.minHeight(s.name), Math.round(v * CM)) }])} />
+      </Block>
+      <Block title="Hiển thị">
+        <Check text="Ẩn section" value={s.sup} set={(v) => edit([{ op: 'section', name: s.name, sup: v }])} />
+      </Block>
+      <Group title="Khi in" sum={printing ? `${printing} tùy chọn` : 'Bình thường'}>
         {flag('npb', 'Sang trang mới trước')}{flag('npa', 'Sang trang mới sau')}{flag('keep', 'Giữ trên cùng một trang')}
         {flag('blank', 'Ẩn nếu trống')}{flag('under', 'Nằm dưới các section sau (underlay)')}{flag('bottom', 'In ở cuối trang')}
       </Group>
-      <Group title="Điều kiện">
-        <Condition label="Ẩn section khi công thức đúng:" value={s.csup} set={(v) => edit([{ op: 'section', name: s.name, csup: v }])}
+      <Group title="Điều kiện" sum={summary(s.csup)}>
+        <Condition key={s.csup ?? ''} label="Ẩn section khi công thức đúng:" value={s.csup} set={(v) => edit([{ op: 'section', name: s.name, csup: v }])}
           examples={[['Từ trang 2', 'PageNumber > 1'], ['Dòng chẵn', 'RecordNumber mod 2 = 0']]} />
       </Group>
-      <Line className="pt-1">
-        <Btn size="xs" label="Thêm section trống bên dưới, cùng loại" onClick={() => core.addSection(s.name)} disabled={readOnly}>+ Section bên dưới</Btn>
-        <Btn size="xs" variant="destructive" label={used ? 'Section còn đối tượng: xóa hoặc chuyển chúng đi trước' : 'Xóa section trống này'}
+      <Block title="Thêm, xóa">
+        <Btn label="Thêm section trống bên dưới, cùng loại" onClick={() => core.addSection(s.name)} disabled={readOnly}>Thêm section bên dưới</Btn>
+        <Btn variant="destructive" label={used ? 'Section còn đối tượng: xóa hoặc chuyển chúng đi trước' : 'Xóa section trống này'}
           onClick={() => core.deleteSection(s.name)} disabled={readOnly || used}>Xóa section</Btn>
-      </Line>
+      </Block>
     </>
   )
 }
@@ -62,11 +77,19 @@ export function PropsPanel() {
   if (!list.length) {
     if (state.section && sectionOf(state.section)) return <SectionProps key={state.section} name={state.section} />
     return (
-      <div className="flex flex-col gap-2">
-        <Note>Bấm vào đối tượng để sửa. Bấm đúp vào text để gõ trực tiếp.</Note>
-        <Note>Shift+bấm hoặc quét chuột: chọn nhiều. Phím mũi tên: dịch từng chút, thêm Shift để dịch nhanh.</Note>
-        <Note>Bấm tên section bên trái để đổi chiều cao hoặc ẩn section.</Note>
-      </div>
+      <>
+        <div className="flex flex-col items-center gap-2 px-6 py-12 text-center">
+          <MousePointerClick className="size-5 text-muted-foreground" />
+          <b className="font-medium">Chưa chọn đối tượng</b>
+          <Note className="text-pretty">Bấm vào một đối tượng trên trang để sửa, hoặc quét chuột để chọn nhiều. Bấm tên section bên trái để sửa section.</Note>
+        </div>
+        <dl className="mx-3 grid grid-cols-[1fr_auto] gap-y-2 border-t pt-3 text-muted-foreground">
+          <dt>Sửa chữ tại chỗ</dt><dd>Bấm đúp</dd>
+          <dt>Chọn thêm</dt><dd>Shift + bấm</dd>
+          <dt>Dịch từng chút</dt><dd>Phím mũi tên</dd>
+          <dt>Tìm trong report</dt><dd>Ctrl + F</dd>
+        </dl>
+      </>
     )
   }
   const same = <K extends keyof Obj>(key: K, from = list): Obj[K] | undefined => (from.every((o) => o[key] === from[0]?.[key]) ? from[0]?.[key] : undefined)
@@ -74,12 +97,22 @@ export function PropsPanel() {
   const locked = list.find((o) => o.locked)?.locked
   const head = (
     <>
-      <Title>{one ? `${KINDS[one.kind]} · ${one.name}` : `${list.length} đối tượng`}</Title>
-      {one?.ds && <Note className="break-all font-mono">{one.ds}</Note>}
-      {one?.sub && <Btn size="xs" label="Mở subreport (bấm đúp)" onClick={() => core.enter(one.sub!)}>Mở subreport để sửa</Btn>}
+      <Head kind={one ? KINDS[one.kind]! : 'Đang chọn'} name={one ? one.name : `${list.length} đối tượng`}>
+        <Button variant="ghost" size="icon" aria-label="Nhân đôi (Ctrl+D)" title="Nhân đôi (Ctrl+D)" disabled={readOnly || !!locked} onClick={() => void core.duplicate()}><CopyPlus /></Button>
+        <Button variant="ghost" size="icon" aria-label="Xóa (Delete)" title="Xóa (Delete)" disabled={readOnly || !!locked} onClick={() => void core.remove()}><Trash2 /></Button>
+      </Head>
+      {one?.ds && (
+        <Block title="Nguồn">
+          <div className="flex items-center gap-1.5">
+            <code className="min-w-0 flex-1 truncate rounded-md bg-muted px-2 py-1.5 font-mono" title={one.ds}>{one.ds}</code>
+            {one.ds.startsWith('{@') && <Btn className="px-2" label="Sửa công thức" onClick={() => core.openFormula(one.ds!.slice(2, -1))} />}
+          </div>
+        </Block>
+      )}
+      {one?.sub && <Block title="Subreport"><Btn label="Mở subreport (bấm đúp)" onClick={() => core.enter(one.sub!)}>Mở subreport để sửa</Btn></Block>}
     </>
   )
-  if (locked) return <>{head}<div className="err whitespace-pre-wrap text-destructive">{locked}</div></>
+  if (locked) return <>{head}<div className="err border-t px-3 py-2.5 whitespace-pre-wrap text-destructive">{locked}</div></>
 
   const fonts = list.filter(hasFont)
   const colored = (o: Obj) => hasFont(o) || isDrawing(o)
@@ -88,15 +121,13 @@ export function PropsPanel() {
   const numbers = fields.filter((o) => o.fmt!.dp !== undefined)
   const dates = fields.filter((o) => o.fmt!.order !== undefined)
   const boxed = list.filter((o) => !isDrawing(o))
-  const size = (key: 'x' | 'y' | 'w' | 'h') => <NumberField aria-label={key} value={same(key) === undefined ? undefined : same(key)! / CM} set={(v) => {
+  const size = (key: 'x' | 'y' | 'w' | 'h', label: string) => <NumberIn label={label} wide={label.length > 1} value={same(key) === undefined ? undefined : same(key)! / CM} set={(v) => {
     const t = Math.max(key === 'w' || key === 'h' ? 15 : 0, Math.round(v * CM))
     return edit(setOps(list.map((o) => {
       const room = sectionOf(o.sec)!.h
       return [o, { [key]: key === 'y' ? Math.min(t, Math.max(0, room - o.h)) : key === 'h' ? Math.min(t, Math.max(15, room - o.y)) : t }]
     })))
   }} />
-  const cell = (label: string, el: React.ReactNode) =>
-    <label className="grid grid-cols-[14px_1fr] items-center gap-1"><span className="muted text-muted-foreground">{label}</span>{el}</label>
   const style = (key: 'b' | 'i' | 'u', icon: React.ReactNode, title: string) => {
     const on = fonts.every((o) => o[key])
     return <Flag label={title} on={on} disabled={readOnly} onClick={() => setProps({ [key]: !on }, hasFont)}>{icon}</Flag>
@@ -105,63 +136,85 @@ export function PropsPanel() {
   const csup = same('csup') ?? (list.some((o) => o.csup) ? null : '')
   const ccolor = same('ccolor') ?? (list.some((o) => o.ccolor) ? null : '')
   const thick = same('thick', lines)
+  const colors = list.filter(colored)
+  const colorBox = <ColorField label="Màu" value={same('color', colors) === undefined && colors.some((o) => o.color) ? undefined : same('color', colors) ?? '#000000'} set={(v) => setProps({ color: v }, colored)} />
   return (
     <>
       {head}
-      {one?.ds?.startsWith('{@') && <Btn size="xs" label="Sửa công thức" onClick={() => core.openFormula(one.ds!.slice(2, -1))} />}
-      {one?.text !== undefined && <TextBox value={one.text} commit={(v) => setProps({ text: v })} aria-label="Nội dung" />}
+      {list.length > 1 && (
+        <Block title="Căn chỉnh">
+          <Segments>
+            {ARRANGE.map(([label, icon, run, least]) => <Flag key={label} label={label} on={false} disabled={readOnly || list.length < least} onClick={run}>{icon}</Flag>)}
+          </Segments>
+          <Note>Căn theo đối tượng được chọn đầu tiên.</Note>
+        </Block>
+      )}
+      {one?.text !== undefined && <Block title="Nội dung"><TextBox value={one.text} commit={(v) => setProps({ text: v })} aria-label="Nội dung" className="min-h-12" rows={2} /></Block>}
       {list.every((o) => !isDrawing(o)) && (
-        <>
-          <div className="two grid grid-cols-2 gap-1.5">{cell('X', size('x'))}{cell('Y', size('y'))}{cell('R', size('w'))}{cell('C', size('h'))}</div>
-          <Note>Đơn vị cm · R: rộng, C: cao</Note>
-        </>
+        <Block title="Vị trí và cỡ (cm)">
+          <div className="two grid grid-cols-2 gap-1.5">{size('x', 'X')}{size('y', 'Y')}{size('w', 'Rộng')}{size('h', 'Cao')}</div>
+        </Block>
       )}
       {fonts.length > 0 && (
-        <>
-          <Row label="Font"><Field list="fonts" value={same('font', fonts) ?? ''} placeholder="Nhiều font" commit={(v) => { if (v.trim()) return setProps({ font: v.trim() }, hasFont) }} /></Row>
-          <Row label="Cỡ chữ"><NumberField value={same('size', fonts)} step={.5} set={(v) => (v > 0 ? setProps({ size: v }, hasFont) : 0)} /></Row>
-          <Line>
-            {style('b', <Bold />, 'Đậm')}{style('i', <Italic />, 'Nghiêng')}{style('u', <Underline />, 'Gạch chân')}
-            <span className="w-1" />
-            {([[1, 'Trái', <AlignLeft />], [2, 'Giữa', <AlignCenter />], [3, 'Phải', <AlignRight />], [4, 'Đều', <AlignJustify />]] as const).map(([v, text, icon]) =>
-              <Flag key={v} label={`Căn ${text.toLowerCase()}`} on={al === v} disabled={readOnly} onClick={() => setProps({ al: v }, hasFont)}>{icon}</Flag>)}
-          </Line>
-        </>
-      )}
-      {list.some(colored) && <Row label="Màu"><ColorField value={list.find(colored)!.color ?? '#000000'} set={(v) => setProps({ color: v }, colored)} /></Row>}
-      {fonts.length > 0 && (
-        <Row label="Nền">
-          <div className="grid grid-cols-2 gap-1.5">
-            <ColorField value={same('bg', fonts)} set={(v) => setProps({ bg: v }, hasFont)} />
-            <Btn size="sm" label="Bỏ màu nền" onClick={() => setProps({ bg: null }, hasFont)} disabled={readOnly}>Bỏ nền</Btn>
+        <Block title="Chữ">
+          <div className="grid grid-cols-[minmax(0,1fr)_64px] gap-1.5">
+            <Field list="fonts" aria-label="Font" value={same('font', fonts) ?? ''} placeholder="Nhiều font" commit={(v) => { if (v.trim()) return setProps({ font: v.trim() }, hasFont) }} />
+            <NumberField aria-label="Cỡ chữ" title="Cỡ chữ" className="tabular-nums" value={same('size', fonts)} step={.5} set={(v) => (v > 0 ? setProps({ size: v }, hasFont) : 0)} />
           </div>
-        </Row>
+          <div className="grid grid-cols-[3fr_4fr] gap-1.5">
+            <Segments>{style('b', <Bold />, 'Đậm')}{style('i', <Italic />, 'Nghiêng')}{style('u', <Underline />, 'Gạch chân')}</Segments>
+            <Segments>
+              {([[1, 'Trái', <AlignLeft />], [2, 'Giữa', <AlignCenter />], [3, 'Phải', <AlignRight />], [4, 'Đều', <AlignJustify />]] as const).map(([v, text, icon]) =>
+                <Flag key={v} label={`Căn ${text.toLowerCase()}`} on={al === v} disabled={readOnly} onClick={() => setProps({ al: v }, hasFont)}>{icon}</Flag>)}
+            </Segments>
+          </div>
+          <div className="grid grid-cols-2 gap-1.5">
+            {colorBox}
+            <div className="flex min-w-0 gap-0.5 [&>label]:flex-1">
+              <ColorField label="Nền" value={fonts.every((o) => !o.bg) ? null : same('bg', fonts)} set={(v) => setProps({ bg: v }, hasFont)} />
+              {fonts.some((o) => o.bg) && <Button variant="ghost" size="icon" className="w-5" aria-label="Bỏ màu nền" title="Bỏ màu nền" disabled={readOnly} onClick={() => void setProps({ bg: null }, hasFont)}><X /></Button>}
+            </div>
+          </div>
+        </Block>
       )}
       {lines.length > 0 && (
-        <>
-          <Row label="Nét"><Select options={[[1, 'Liền'], [2, 'Đôi'], [3, 'Gạch'], [4, 'Chấm']]} value={same('style', lines)} other="" set={(v) => setProps({ style: v }, isDrawing)} /></Row>
+        <Block title="Nét">
+          {!fonts.length && colorBox}
+          <Row label="Kiểu"><Select options={[[1, 'Liền'], [2, 'Đôi'], [3, 'Gạch'], [4, 'Chấm']]} value={same('style', lines)} other="" set={(v) => setProps({ style: v }, isDrawing)} /></Row>
           <Row label="Dày (pt)"><NumberField value={thick === undefined ? undefined : thick / 20} step={.25} set={(v) => setProps({ thick: Math.max(1, Math.round(v * 20)) }, isDrawing)} /></Row>
-        </>
+        </Block>
       )}
-      <Check text="Ẩn (Suppress)" value={list.every((o) => o.sup)} set={(v) => setProps({ sup: v })} />
-      {fonts.length > 0 && <Check text="Tự giãn chiều cao (Can Grow)" value={fonts.every((o) => o.grow)} set={(v) => setProps({ grow: v }, hasFont)} />}
-      {numbers.length > 0 && numbers.length === list.length && <Group title="Định dạng số"><NumberFormat list={numbers} /></Group>}
-      {dates.length > 0 && dates.length === list.length && <Group title="Định dạng ngày"><DateFormat list={dates} /></Group>}
-      {fields.length === list.length && <Check text="Ẩn nếu trùng dòng trên" value={fields.every((o) => o.fmt!.dup)} set={(v) => editFormat(fields, { dup: v })} />}
-      {boxed.length === list.length && <Group title="Viền"><Borders list={boxed} /></Group>}
-      <Group title="Điều kiện">
-        <Condition label="Ẩn khi công thức đúng:" value={csup} set={(v) => setProps({ csup: v })} examples={[
+      {numbers.length > 0 && numbers.length === list.length && <Group title="Định dạng số" sum={sampleNumber(numbers[0]!.fmt!, true)}><NumberFormat list={numbers} /></Group>}
+      {dates.length > 0 && dates.length === list.length && <Group title="Định dạng ngày" sum={sampleDate(dates[0]!.fmt!)}><DateFormat list={dates} /></Group>}
+      <Block title="Hiển thị">
+        <Check text="Ẩn khi in (Suppress)" value={list.every((o) => o.sup)} set={(v) => setProps({ sup: v })} />
+        {fonts.length > 0 && <Check text="Tự giãn chiều cao (Can Grow)" value={fonts.every((o) => o.grow)} set={(v) => setProps({ grow: v }, hasFont)} />}
+        {fields.length === list.length && <Check text="Ẩn nếu trùng dòng trên" value={fields.every((o) => o.fmt!.dup)} set={(v) => editFormat(fields, { dup: v })} />}
+      </Block>
+      {boxed.length === list.length && <Group title="Viền" sum={borderSummary(boxed)}><Borders list={boxed} /></Group>}
+      <Group title="Điều kiện" sum={summary(csup, ccolor)}>
+        <Condition key={`h${csup}`} label="Ẩn khi công thức đúng:" value={csup} set={(v) => setProps({ csup: v })} examples={[
           ...(numbers.length === list.length ? [['Bằng 0', 'CurrentFieldValue = 0']] as [string, string][] : []),
           ...(fields.length === list.length ? [['Trống', 'IsNull(CurrentFieldValue)']] as [string, string][] : []),
           ['Từ trang 2', 'PageNumber > 1']]} />
         {fields.length === list.length && (
-          <Condition label="Màu chữ theo công thức:" value={ccolor} set={(v) => setProps({ ccolor: v })}
+          <Condition key={`c${ccolor}`} label="Màu chữ theo công thức:" value={ccolor} set={(v) => setProps({ ccolor: v })}
             examples={numbers.length === list.length ? [['Âm thì đỏ', 'if CurrentFieldValue < 0 then crRed else crBlack']] : [['Đỏ khi trống', 'if IsNull(CurrentFieldValue) then crRed else crBlack']]} />
         )}
       </Group>
     </>
   )
 }
+
+const ARRANGE: [string, React.ReactNode, () => void, number][] = [
+  ['Căn trái theo đối tượng chọn đầu tiên', <AlignStartVertical />, () => core.align('left'), 2],
+  ['Căn phải theo đối tượng chọn đầu tiên', <AlignEndVertical />, () => core.align('right'), 2],
+  ['Căn mép trên', <AlignStartHorizontal />, () => core.align('top'), 2],
+  ['Cùng chiều rộng', <MoveHorizontal />, () => core.align('width'), 2],
+  ['Cùng chiều cao', <MoveVertical />, () => core.align('height'), 2],
+  ['Chia đều khoảng cách ngang', <AlignHorizontalSpaceAround />, () => core.distribute('x'), 3],
+  ['Chia đều khoảng cách dọc', <AlignVerticalSpaceAround />, () => core.distribute('y'), 3]
+]
 
 const editFormat = (list: Obj[], fmt: Fmt) => edit(list.map((o) => ({ op: 'set', name: o.name, props: { fmt } })))
 const sameFmt = <K extends keyof Fmt>(list: Obj[], key: K): Fmt[K] | undefined => list.every((o) => o.fmt![key] === list[0]!.fmt![key]) ? list[0]!.fmt![key] : undefined
@@ -176,8 +229,8 @@ const NUMBERS: [string, Fmt][] = [
   ['1234567', { dp: 0, thou: false }]
 ]
 /** How Crystal would print -1234567.891 with these settings, roughly. */
-function sampleNumber(f: Fmt) {
-  if (f.sys) return 'theo cài đặt vùng của Windows'
+function sampleNumber(f: Fmt, short = false) {
+  if (f.sys) return short ? 'Theo Windows' : 'theo cài đặt vùng của Windows'
   const show = (v: number) => {
     const [whole, part] = Math.abs(v).toFixed(f.dp ?? 2).split('.')
     let text = (f.thou ? whole!.replace(/\B(?=(\d{3})+(?!\d))/g, f.ts || ',') : whole!) + (part ? (f.dsym || '.') + part : '')
@@ -188,6 +241,7 @@ function sampleNumber(f: Fmt) {
     if (money && !inside) text = lead ? money + text : text + money
     return text
   }
+  if (short) return show(1234567.891)
   return `${show(1234567.891)} · ${show(-1234567.891)}${f.zero ? ' · ẩn số 0' : ''}`
 }
 function NumberFormat({ list }: { list: Obj[] }) {
@@ -272,7 +326,12 @@ function DateFormat({ list }: { list: Obj[] }) {
   )
 }
 
-const SIDES = ['Trái', 'Trên', 'Phải', 'Dưới']
+const SIDES: [string, React.ReactNode][] = [['Trái', <PanelLeft />], ['Trên', <PanelTop />], ['Phải', <PanelRight />], ['Dưới', <PanelBottom />]]
+function borderSummary(list: Obj[]) {
+  const counts = new Set(list.map((o) => (o.border ?? []).filter(Boolean).length))
+  const n = [...counts][0]!
+  return counts.size > 1 ? 'Khác nhau' : n === 4 ? 'Đủ 4 cạnh' : n ? `${n} cạnh` : 'Không có'
+}
 function Borders({ list }: { list: Obj[] }) {
   const { readOnly } = state
   const of = (o: Obj) => o.border ?? [0, 0, 0, 0]
@@ -280,19 +339,19 @@ function Borders({ list }: { list: Obj[] }) {
   const setSides = (change: (b: number[]) => number[]) => edit(list.map((o) => ({ op: 'set', name: o.name, props: { border: change([...of(o)]) } })))
   return (
     <>
-      <Line>
-        {SIDES.map((text, i) => {
+      <Segments>
+        {SIDES.map(([text, icon], i) => {
           const on = list.every((o) => of(o)[i])
-          return <Flag key={text} label={`Viền ${text.toLowerCase()}`} on={on} disabled={readOnly} onClick={() => setSides((b) => { b[i] = on ? 0 : kind.current; return b })}>{text}</Flag>
+          return <Flag key={text} label={`Viền ${text.toLowerCase()}`} on={on} disabled={readOnly} onClick={() => setSides((b) => { b[i] = on ? 0 : kind.current; return b })}>{icon}</Flag>
         })}
-      </Line>
+      </Segments>
       <Line>
         <Btn size="xs" label="Viền cả 4 cạnh" onClick={() => setSides(() => [1, 1, 1, 1].map(() => kind.current))} disabled={readOnly}>Đủ 4 cạnh</Btn>
         <Btn size="xs" label="Bỏ viền" onClick={() => setSides(() => [0, 0, 0, 0])} disabled={readOnly} />
       </Line>
       <Row label="Kiểu"><Select options={[[1, 'Liền'], [2, 'Đôi'], [3, 'Gạch'], [4, 'Chấm']]} value={kind.current}
         set={(v) => { kind.current = v; return setSides((b) => b.map((x) => (x ? v : 0))) }} /></Row>
-      <Row label="Màu viền"><ColorField value={list.find((o) => o.bc)?.bc ?? '#000000'} set={(v) => setProps({ bc: v }, (o) => !isDrawing(o))} /></Row>
+      <ColorField label="Màu viền" value={list.find((o) => o.bc)?.bc ?? '#000000'} set={(v) => setProps({ bc: v }, (o) => !isDrawing(o))} />
     </>
   )
 }

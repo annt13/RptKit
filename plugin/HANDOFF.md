@@ -12,7 +12,7 @@ Bạn tiếp quản một plugin Orca đã chạy được, dùng để sửa fi
 - Mục đích: sửa **mẫu có sẵn** (khoảng 4.500 report bệnh viện/nhân sự trong `E:\Projects\Crystal-Report-Editor\Report`), không phải thiết kế report từ đầu. Biểu đồ, cross-tab, tạo report mới: để Crystal Designer làm.
 - **MCP (cho AI sửa report) để sau**, đừng làm trong đợt này.
 - `Report/` chứa report thật, có thể có dữ liệu bệnh nhân. **Không bao giờ sửa file trong đó**: chỉ thử trên bản copy trong thư mục tạm, và xóa các bản copy khi xong. Không in nội dung report ra log/kết quả test (chỉ đếm, tên file, thông báo lỗi).
-- Thư mục không phải git repo. Không tự commit hay tạo repo nếu người dùng không yêu cầu.
+- Thư mục là git repo từ 22/12/2026 (người dùng yêu cầu). `.gitignore` chặn `Report/` và mọi file `.rpt`: không bao giờ commit report.
 
 ## Plugin đang làm được gì (đợt 1–3)
 
@@ -54,8 +54,8 @@ Orca custom editor (editor/main.ts → dist/main.js build từ ..\ui, chạy tro
 - `host/Preview.cs`: xem trước với dữ liệu giả, chạy ở **tiến trình host thứ hai** (worker giữ 2 host: `editing` và `printing`).
 - `src/worker.mjs`: chuyển lệnh, chia nhỏ dữ liệu lớn, sao lưu (`src/backups.mjs`).
 - `ui/src/lib/report.ts`: lớp `Report` nói chuyện với worker (hàng đợi tuần tự, tự đồng bộ bytes về Orca sau mỗi sửa để Ctrl+S lưu được). Kiểu dữ liệu `Obj`, `Section`, `Patch`, `Model`, `Fmt`.
-- `ui/src/core.ts`: trạng thái (`state`), vùng thiết kế, chuột/phím và mọi lệnh (`edit`, `slowEdit`, `apply`…). Sau khi đổi trạng thái thì gọi `emit()` để React vẽ lại thanh công cụ và cột phải.
-- `ui/src/components/`: thanh công cụ, cột phải, các tab (`panels/Props.tsx`, `Lists.tsx`, `Data.tsx`), component dùng chung (`common.tsx`) và shadcn/ui (`ui/`). CSS: `ui/src/index.css`.
+- `ui/src/core.ts`: trạng thái (`state`), vùng thiết kế, chuột/phím và mọi lệnh (`edit`, `slowEdit`, `apply`…). Sau khi đổi trạng thái thì gọi `emit()` để React vẽ lại thanh công cụ, thanh trạng thái và hai cột bên. Độ rộng, đóng/mở, trái/phải của hai cột nằm ở `panels` (nhớ trong `localStorage`).
+- `ui/src/components/`: thanh công cụ, thanh trạng thái (`StatusBar.tsx`), hai cột bên (`Side.tsx`), các tab (`panels/Props.tsx`, `Lists.tsx`, `Data.tsx`), component dùng chung (`common.tsx`) và shadcn/ui (`ui/`). CSS: `ui/src/index.css`.
 - Giới hạn của Orca đã gặp khi đổi sang React: chỉ import được `orca` và file tương đối (không có bundler), `entry` phải là `.ts` (file `.js` bị hiện như văn bản), và cả thư mục plugin tối đa 50 MB (nên `node_modules` nằm ở `..\ui`).
 
 ### Giới hạn của Orca cần nhớ
@@ -124,7 +124,7 @@ Mọi test chạy trên bản copy trong thư mục tạm và chỉ in số đ�
 | `npm run typecheck` (trong `..\ui`) | Kiểu TypeScript, phải ra 0 lỗi |
 | Test giao diện (bên dưới) | Editor thật + worker thật trong Edge headless |
 
-**Test giao diện** (`test/ui-basic.mjs`, `test/ui-batch12.mjs`, `test/ui-batch3.mjs`, `test/ui-batch4.mjs`): chạy trên bản build `dist/main.js` (chạy `npm run build` trong `..\ui` trước), cần `playwright-core` cài ở một thư mục tạm (`npm i playwright-core`), trỏ `UI_DEPS` tới đó. Nhóm thu gọn ở cột phải có `data-group="<tiêu đề>"`; ô đánh dấu là checkbox của shadcn (tìm bằng `getByRole('checkbox', …)`). Chạy trong một thư mục làm việc tạm (test ghi ảnh chụp màn hình vào thư mục hiện tại), truyền **bản copy** report:
+**Test giao diện** (`test/ui-basic.mjs`, `test/ui-panel.mjs` (hai cột bên: đóng mở, kéo rộng, đổi chỗ, tab hẹp), `test/ui-batch12.mjs`, `test/ui-batch3.mjs`, `test/ui-batch4.mjs`): chạy trên bản build `dist/main.js` (chạy `npm run build` trong `..\ui` trước), cần `playwright-core` cài ở một thư mục tạm (`npm i playwright-core`), trỏ `UI_DEPS` tới đó. Nhóm thu gọn ở cột phải có `data-group="<tiêu đề>"`; ô đánh dấu là checkbox của shadcn (tìm bằng `getByRole('checkbox', …)`). Chạy trong một thư mục làm việc tạm (test ghi ảnh chụp màn hình vào thư mục hiện tại), truyền **bản copy** report:
 ```
 UI_DEPS=<thư mục có node_modules> node <plugin>/test/ui-batch3.mjs <copy>/BaoCaoI.rpt Field60 Field73 <ảnh>.png
 node <plugin>/test/ui-batch12.mjs <copy>/BaoCaoI.rpt <copy>/r18BV.rpt

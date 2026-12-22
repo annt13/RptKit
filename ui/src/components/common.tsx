@@ -2,6 +2,7 @@ import * as React from 'react'
 import { useCallback, useRef, useState, useSyncExternalStore } from 'react'
 import { getVersion, state, subscribe } from '@/core'
 import { cn } from '@/lib/utils'
+import { Search } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Textarea } from '@/components/ui/textarea'
@@ -22,25 +23,41 @@ export function Btn({ label, onClick, children, ...rest }: BtnProps) {
 export function Mini(props: BtnProps) {
   return <Btn size="xs" {...props} className={cn('mini px-1.5', props.className)} />
 }
-/** A button that shows whether its setting is on. */
+/** One choice in a `Segments` strip that shows whether it is on. */
 export function Flag({ label, on, onClick, children, disabled, className }: { label: string; on: boolean; onClick: () => unknown; children: React.ReactNode; disabled?: boolean; className?: string }) {
   return (
-    <Toggle variant="outline" size="xs" aria-label={label} title={label} pressed={on} disabled={disabled} onPressedChange={() => void onClick()}
-      className={cn('flex-1 data-[state=on]:border-ring', className)}>{children}</Toggle>
+    <Toggle size="xs" aria-label={label} title={label} pressed={on} disabled={disabled} onPressedChange={() => void onClick()}
+      className={cn('min-w-0 flex-1 rounded-[5px] text-muted-foreground hover:bg-transparent hover:text-foreground data-[state=on]:bg-background data-[state=on]:text-foreground data-[state=on]:shadow-sm', className)}>{children}</Toggle>
   )
 }
+export const Segments = ({ children }: { children: React.ReactNode }) => <div className="flex min-w-0 gap-0.5 rounded-md bg-muted p-0.5">{children}</div>
+/** A part of a panel under a small heading. */
+export const Block = ({ title, children }: { title: string; children: React.ReactNode }) => (
+  <section className="flex flex-col gap-1.5 border-t px-3 py-2.5">
+    <h3 className="flex h-5 items-center font-semibold text-muted-foreground">{title}</h3>
+    {children}
+  </section>
+)
+/** What a panel is about, with its actions at the right. */
+export const Head = ({ kind, name, children }: { kind: string; name: string; children?: React.ReactNode }) => (
+  <div className="flex h-10 shrink-0 items-center gap-1.5 pr-1.5 pl-3">
+    <span className="shrink-0 text-muted-foreground">{kind}</span>
+    <b className="min-w-0 flex-1 truncate font-semibold" title={name}>{name}</b>
+    {children}
+  </div>
+)
 
 export const Note = ({ children, className }: { children: React.ReactNode; className?: string }) =>
   <div className={cn('muted text-muted-foreground', className)}>{children}</div>
 export const Line = ({ children, className }: { children: React.ReactNode; className?: string }) =>
   <div className={cn('line flex flex-wrap items-center gap-1 [&>button]:flex-1', className)}>{children}</div>
 export const Row = ({ label, children }: { label: string; children: React.ReactNode }) => (
-  <label className="row grid grid-cols-[72px_minmax(0,1fr)] items-center gap-1.5">
+  <label className="row grid grid-cols-[76px_minmax(0,1fr)] items-center gap-1.5">
     <span className="muted text-muted-foreground">{label}</span>
     {children}
   </label>
 )
-export const Title = ({ children }: { children: React.ReactNode }) => <b className="truncate text-[13px] font-semibold">{children}</b>
+export const Title = ({ children }: { children: React.ReactNode }) => <b className="truncate font-semibold">{children}</b>
 export const Card = ({ children, className }: { children: React.ReactNode; className?: string }) =>
   <div className={cn('card flex flex-col gap-1.5 rounded-md border bg-card p-2', className)}>{children}</div>
 
@@ -51,7 +68,7 @@ export function Check({ text, value, set, disabled }: { text: string; value: boo
   latest.current = value
   React.useEffect(() => setOn(value), [value])
   return (
-    <label className="flex cursor-pointer items-center gap-2 py-0.5">
+    <label className="flex min-h-7 cursor-pointer items-center gap-2">
       <Checkbox checked={on} disabled={disabled} onCheckedChange={(v) => {
         setOn(v === true)
         void Promise.resolve(set(v === true)).finally(() => setOn(latest.current))
@@ -78,10 +95,26 @@ export function NumberField({ value, set, step = .1, ...rest }: { value: number 
   return <Field type="number" step={String(step)} value={value === undefined ? '' : String(+value.toFixed(2))} {...rest}
     commit={(v) => { if (v !== '' && Number.isFinite(+v)) return set(+v) }} />
 }
-export function ColorField({ value, set }: { value: string | null | undefined; set: (v: string) => unknown }) {
+/** The name of the setting sits inside its box, before the value. */
+export function NumberIn({ label, wide, ...rest }: { label: string; wide?: boolean } & React.ComponentProps<typeof NumberField>) {
+  return (
+    <label className="relative block min-w-0">
+      <span className="pointer-events-none absolute inset-y-0 left-2 flex items-center text-muted-foreground">{label}</span>
+      <NumberField {...rest} aria-label={label} placeholder={rest.value === undefined ? 'Khác nhau' : ''} className={cn('tabular-nums', wide ? 'pl-11' : 'pl-7')} />
+    </label>
+  )
+}
+/** undefined: the chosen objects differ. null: no colour. */
+export function ColorField({ label, value, set }: { label: string; value: string | null | undefined; set: (v: string) => unknown }) {
   const v = value ?? '#ffffff'
-  return <input type="color" key={v} defaultValue={v} ref={useCommit<HTMLInputElement>(set)}
-    className="h-7 w-full cursor-pointer rounded-md border border-input bg-background p-0.5" />
+  return (
+    <label title={label} className="relative flex h-7 min-w-0 items-center gap-1.5 rounded-md border border-input bg-background px-1.5 focus-within:border-ring focus-within:ring-2 focus-within:ring-ring/40 hover:bg-accent">
+      <span className="size-4 shrink-0 rounded-sm border" style={{ background: value ?? 'linear-gradient(to top right, transparent 46%, #dc2626 46% 54%, transparent 54%)' }} />
+      <span className="shrink-0 text-muted-foreground">{label}</span>
+      <span className="ml-auto truncate tabular-nums">{value === undefined ? 'Khác' : value ?? 'Không'}</span>
+      <input type="color" key={v} aria-label={label} defaultValue={v} ref={useCommit<HTMLInputElement>(set)} className="absolute inset-0 size-full cursor-pointer opacity-0" />
+    </label>
+  )
 }
 export function SmallText({ value, set, size = 4 }: { value: string | undefined; set: (v: string) => unknown; size?: number }) {
   return <Field value={value ?? ''} placeholder={value === undefined ? '…' : ''} commit={set} style={{ width: `${size + 3}ch` }} className="flex-none px-1.5" />
@@ -104,40 +137,67 @@ export function Select({ options, value, set, other, className, ...rest }: {
   )
 }
 
-const opened = new Set<string>(['Điều kiện lọc'])
+const opened = new Set<string>(['Điều kiện lọc', 'Sắp xếp', 'Nhóm', 'Định dạng số', 'Định dạng ngày'])
 /** A part of the side panel that opens on click and stays open while the panel redraws. */
-export function Group({ title, children }: { title: string; children: React.ReactNode }) {
+export function Group({ title, sum, children }: { title: string; sum?: React.ReactNode; children: React.ReactNode }) {
   const [, force] = useState(0)
   return (
     <Accordion type="multiple" data-group={title} value={opened.has(title) ? [title] : []}
       onValueChange={(v) => { if (v.length) opened.add(title); else opened.delete(title); force((n) => n + 1) }}>
       <AccordionItem value={title}>
-        <AccordionTrigger>{title}</AccordionTrigger>
+        <AccordionTrigger sum={sum}>{title}</AccordionTrigger>
         <AccordionContent forceMount>{children}</AccordionContent>
       </AccordionItem>
     </Accordion>
   )
 }
 
+/** Unapplied text gets these two buttons; text that is already in the report needs none. */
+export function Unsaved({ onUndo, onApply, disabled }: { onUndo: () => unknown; onApply: () => unknown; disabled?: boolean }) {
+  return (
+    <div className="flex items-center gap-1.5">
+      <span className="flex min-w-0 flex-1 items-center gap-1.5 text-warning"><span className="size-1.5 shrink-0 rounded-full bg-current" /><span className="truncate">Chưa áp dụng</span></span>
+      <Btn variant="ghost" className="px-2" label="Hoàn lại" onClick={onUndo} />
+      <Btn variant="default" label="Áp dụng (Ctrl+Enter)" onClick={onApply} disabled={disabled}>Áp dụng</Btn>
+    </div>
+  )
+}
+
 /** A search box over a list; draws at most 300 rows so huge schemas stay quick. */
-export function SearchList<T>({ items, text, render, query = '', onQuery }: {
-  items: T[]; text: (t: T) => string; render: (t: T) => React.ReactNode; query?: string; onQuery?: (q: string) => void
+export function SearchList<T>({ items, noun, text, render, heading, query = '', onQuery, action, hint }: {
+  items: T[]; noun: string; text: (t: T) => string; render: (t: T) => React.ReactNode
+  /** Rows that follow each other with the same heading stand under it once. */
+  heading?: (t: T) => string
+  query?: string; onQuery?: (q: string) => void; action?: React.ReactNode; hint?: string
 }) {
   const [q, setQ] = useState(query)
   const needle = q.trim().toLocaleLowerCase('vi')
   const hits = needle ? items.filter((t) => text(t).toLocaleLowerCase('vi').includes(needle)) : items
+  let last = ''
   return (
     <>
-      <Input type="search" placeholder={`Tìm trong ${items.length} mục…`} value={q} onChange={(e) => { setQ(e.target.value); onQuery?.(e.target.value) }} />
-      <div className="list -mx-1 min-h-24 flex-1 overflow-auto">
-        {hits.slice(0, 300).map(render)}
-        {hits.length > 300 && <Note className="px-1">Còn {hits.length - 300} mục, hãy gõ để lọc.</Note>}
+      <div className="flex shrink-0 items-center gap-1 p-2">
+        <div className="relative min-w-0 flex-1">
+          <Search className="pointer-events-none absolute top-1/2 left-2 size-3.5 -translate-y-1/2 text-muted-foreground" />
+          <Input type="search" placeholder={`Tìm trong ${items.length} ${noun}`} value={q} className="pl-7" onChange={(e) => { setQ(e.target.value); onQuery?.(e.target.value) }} />
+        </div>
+        {action}
+      </div>
+      {hint && <Note className="shrink-0 px-4 pb-1.5 text-pretty">{hint}</Note>}
+      <div className="list flex min-h-24 flex-1 flex-col gap-1 overflow-auto px-2 pb-2">
+        {hits.slice(0, 300).map((t, i) => {
+          const h = heading?.(t) ?? '', first = h !== last
+          last = h
+          return first ? <React.Fragment key={`h${i}`}><div className="shrink-0 px-2 pt-2 font-semibold text-muted-foreground">{h}</div>{render(t)}</React.Fragment> : render(t)
+        })}
+        {!hits.length && <Note className="px-2 py-4 text-center">{needle ? `Không có ${noun} nào khớp "${q.trim()}".` : `Report này không có ${noun}.`}</Note>}
+        {hits.length > 300 && <Note className="px-2">Còn {hits.length - 300} {noun}, hãy gõ để lọc.</Note>}
       </div>
     </>
   )
 }
 export const itemClass = (on: boolean) =>
-  cn('item flex-none cursor-pointer truncate rounded px-1.5 py-1 hover:bg-accent hover:text-accent-foreground', on && 'on bg-accent text-accent-foreground')
+  cn('item flex h-7 shrink-0 cursor-pointer items-center gap-2 rounded-md px-2 hover:bg-accent hover:text-accent-foreground [&>svg]:size-3.5 [&>svg]:shrink-0 [&>svg]:text-muted-foreground', on && 'on bg-secondary font-medium text-secondary-foreground')
 
 /** A formula box with suggestions: fields after "{", functions after two letters. */
 export function CodeArea({ defaultValue, onKeyDown, onInput, areaRef, className, ...rest }: {

@@ -1,47 +1,49 @@
 // The Đối tượng, Field, Công thức and Sao lưu tabs.
-import { useEffect, useRef, useState } from 'react'
-import { FileClock, Plus, RotateCcw } from 'lucide-react'
+import { memo, useEffect, useRef, useState } from 'react'
+import { Box, Calendar, FileClock, Hash, ImageIcon, Minus, Plus, RotateCcw, SquareFunction, Type } from 'lucide-react'
 import * as core from '@/core'
 import { state, objects, selected, edit, report } from '@/core'
-import type { Backup, Formula, Obj } from '@/lib/report'
+import type { Backup, Field, Formula, Obj } from '@/lib/report'
 import { KINDS, shortName } from '@/lib/constants'
 import { cn } from '@/lib/utils'
-import { Btn, Card, CodeArea, Line, Note, Row, SearchList, Title, ctrlEnter, itemClass } from '@/components/common'
+import { Button } from '@/components/ui/button'
+import { Btn, CodeArea, Line, Note, Unsaved, Row, SearchList, Title, ctrlEnter, itemClass } from '@/components/common'
 import { Input } from '@/components/ui/input'
+
+const typeIcon = (type: string) => type === 'Formula' ? <SquareFunction /> : /num|curr|int/i.test(type) ? <Hash /> : /date|time/i.test(type) ? <Calendar /> : <Type />
+const kindIcon = (o: Obj) => o.kind === 2 ? <Type /> : o.kind === 1 ? (o.ds?.startsWith('{@') ? <SquareFunction /> : <Hash />) : o.kind === 3 ? <Minus /> : o.kind === 6 || o.kind === 9 ? <ImageIcon /> : <Box />
 
 let objectQuery = ''
 export function ObjectsPanel() {
   const label = (o: Obj) => (o.text !== undefined ? o.text.replace(/\s+/g, ' ').trim() : o.ds ? shortName(o.ds) : KINDS[o.kind]!) || '(trống)'
   const order = new Map(state.model.sections.map((s, i) => [s.name, i]))
+  const names = new Map(state.model.sections.map((s) => [s.name, core.sectionLabel(s)]))
   const items = [...objects.values()].sort((a, b) => order.get(a.sec)! - order.get(b.sec)! || a.y - b.y || a.x - b.x)
   return (
-    <>
-      <Note>Bấm để chọn, kể cả thứ bị che. Bấm đúp để xem thuộc tính.</Note>
-      <SearchList items={items} query={objectQuery} onQuery={(q) => { objectQuery = q }}
-        text={(o) => `${label(o)} ${o.name} ${o.ds ?? ''} ${KINDS[o.kind]}`}
-        render={(o) => (
-          <div key={o.name} className={itemClass(selected.has(o.name))} title={`${KINDS[o.kind]} · ${o.name} · ${o.sec}`}
-            onClick={(e) => core.toggleChosen(o.name, e.ctrlKey || e.shiftKey)} onDoubleClick={() => core.setTab('props')}>
-            <span>{label(o)}</span><span className="muted text-muted-foreground"> {o.sup ? 'ẩn · ' : ''}{o.name}</span>
-          </div>
-        )} />
-    </>
+    <SearchList items={items} noun="đối tượng" query={objectQuery} onQuery={(q) => { objectQuery = q }} heading={(o) => names.get(o.sec) ?? o.sec}
+      text={(o) => `${label(o)} ${o.name} ${o.ds ?? ''} ${KINDS[o.kind]}`}
+      render={(o) => (
+        <div key={o.name} className={itemClass(selected.has(o.name))} title={`${label(o)}\n${KINDS[o.kind]} · ${o.name}`}
+          onClick={(e) => core.toggleChosen(o.name, e.ctrlKey || e.shiftKey)} onDoubleClick={() => core.setTab('props')}>
+          {kindIcon(o)}<span className="min-w-0 flex-1 truncate">{label(o)}</span><span className="muted max-w-1/2 shrink-0 truncate font-normal text-muted-foreground"> {o.sup ? 'ẩn · ' : ''}{o.name}</span>
+        </div>
+      )} />
   )
 }
 
-export function FieldsPanel() {
-  const { model, readOnly } = state
-  const items = [...model.fields, ...model.formulas.map((f) => ({ ds: `{@${f.name}}`, type: 'Formula' }))]
+// This list stays open beside the page, so it must not be compared again on every click there.
+const FieldList = memo(function FieldList({ fields, formulas, readOnly }: { fields: Field[]; formulas: Formula[]; readOnly: boolean }) {
+  const items = [...fields, ...formulas.map((f) => ({ ds: `{@${f.name}}`, type: 'Formula' }))]
   return (
-    <>
-      <Note>Kéo field vào trang, hoặc bấm đúp để thêm.</Note>
-      <SearchList items={items} text={(f) => f.ds} render={(f) => (
-        <div key={f.ds} className={cn(itemClass(false), 'font-mono')} title={`${f.ds} · ${f.type}`} draggable={!readOnly}
-          onDragStart={(e) => e.dataTransfer.setData('text/plain', f.ds)} onDoubleClick={() => core.addHere(f.ds)}>{f.ds.slice(1, -1)}</div>
-      )} />
-    </>
+    <SearchList items={items} noun="field" hint="Kéo vào trang, hoặc bấm đúp để thêm." text={(f) => f.ds} render={(f) => (
+      <div key={f.ds} className={itemClass(false)} title={`${f.ds} · ${f.type}\nKéo vào trang, hoặc bấm đúp để thêm`} draggable={!readOnly}
+        onDragStart={(e) => e.dataTransfer.setData('text/plain', f.ds)} onDoubleClick={() => core.addHere(f.ds)}>
+        {typeIcon(f.type)}<span className="min-w-0 flex-1 truncate">{shortName(f.ds)}</span>
+      </div>
+    )} />
   )
-}
+})
+export const FieldsPanel = () => <FieldList fields={state.model.fields} formulas={state.model.formulas} readOnly={state.readOnly} />
 
 const NEW = '\u0000new' // the formula being written, not yet in the report
 
@@ -69,7 +71,7 @@ function NewFormula() {
     if (await test()) await edit([{ op: 'formulaAdd', name: n, text: text() }], () => core.openFormula(n))
   }
   return (
-    <>
+    <div className="flex flex-col gap-1.5 p-3">
       <Title>Công thức mới</Title>
       <Row label="Tên"><Input ref={name} placeholder="ten_cong_thuc" /></Row>
       <Note>Chữ không dấu, số và dấu _. Sau khi tạo không đổi tên được.</Note>
@@ -80,29 +82,32 @@ function NewFormula() {
         <Btn size="xs" variant="ghost" label="Hủy" onClick={() => { state.formula = null; core.emit() }} />
       </Line>
       {box}
-    </>
+    </div>
   )
 }
 
 function FormulaEditor({ current }: { current: Formula }) {
   const code = useRef<HTMLTextAreaElement>(null)
   const { test, box, setMessage } = useCheck(() => report.check(current.name, code.current!.value))
+  const was = current.text.replace(/\r\n?/g, '\n')
+  const [dirty, setDirty] = useState(false)
+  const undo = () => { code.current!.value = was; setDirty(false); setMessage(null) }
   const save = async () => {
-    if (await test()) await edit([{ op: 'formula', name: current.name, text: code.current!.value.replace(/\n/g, '\r\n') }], () => setMessage({ error: false, text: 'Đã áp dụng.' }))
+    if (await test()) await edit([{ op: 'formula', name: current.name, text: code.current!.value.replace(/\n/g, '\r\n') }], () => { setDirty(false); setMessage({ error: false, text: 'Đã áp dụng.' }) })
   }
   const remove = () => edit([{ op: 'formulaDelete', name: current.name }], () => { state.formula = null; core.say(`Đã xóa @${current.name}`) })
   return (
-    <Card className="mt-1">
+    <div className="flex shrink-0 flex-col gap-1.5 border-t p-3">
       <Title>@{current.name}</Title>
-      <CodeArea key={current.text} areaRef={code} defaultValue={current.text.replace(/\r\n?/g, '\n')} className="min-h-48" onKeyDown={ctrlEnter(save)} />
+      <CodeArea key={current.text} areaRef={code} defaultValue={was} className="min-h-48" onInput={(v) => setDirty(v !== was)} onKeyDown={ctrlEnter(save)} />
+      {dirty && <Unsaved onUndo={undo} onApply={save} disabled={state.readOnly} />}
       <Line>
         <Btn size="xs" label="Kiểm tra cú pháp" onClick={test}>Kiểm tra</Btn>
-        <Btn size="xs" variant="default" label="Áp dụng (Ctrl+Enter)" onClick={save} disabled={state.readOnly}>Áp dụng</Btn>
         <Btn size="xs" variant="destructive" label={current.used ? 'Đang có field dùng công thức này trên report' : 'Xóa công thức'} onClick={remove}
           disabled={state.readOnly || current.used > 0}>Xóa</Btn>
       </Line>
       {box}
-    </Card>
+    </div>
   )
 }
 
@@ -112,13 +117,14 @@ export function FormulasPanel() {
   const current = model.formulas.find((f) => f.name === formula)
   return (
     <>
-      <Btn size="xs" label="Tạo công thức mới" onClick={() => { state.formula = NEW; core.emit() }} disabled={state.readOnly}><Plus />Công thức mới</Btn>
-      {model.formulas.length
-        ? <SearchList items={model.formulas} text={(f) => `${f.name} ${f.text}`} render={(f) => (
-            <div key={f.name} className={cn(itemClass(f.name === formula), 'font-mono', !f.used && 'text-muted-foreground')} title={f.used ? 'Đang dùng' : 'Chưa dùng'}
-              onClick={() => { state.formula = f.name; core.emit() }}>{f.name}</div>
-          )} />
-        : <Note>Report này không có công thức.</Note>}
+      <SearchList items={model.formulas} noun="công thức" text={(f) => `${f.name} ${f.text}`}
+        action={<Button variant="ghost" size="icon" aria-label="Tạo công thức mới" title="Tạo công thức mới" onClick={() => { state.formula = NEW; core.emit() }} disabled={state.readOnly}><Plus /></Button>}
+        render={(f) => (
+          <div key={f.name} className={itemClass(f.name === formula)} title={f.name} onClick={() => { state.formula = f.name === formula ? null : f.name; core.emit() }}>
+            <SquareFunction /><span className="name min-w-0 flex-1 truncate">{f.name}</span>
+            <span className="shrink-0 font-normal text-muted-foreground">{f.used ? 'Đang dùng' : 'Chưa dùng'}</span>
+          </div>
+        )} />
       {current && <FormulaEditor key={current.name} current={current} />}
     </>
   )
@@ -136,23 +142,23 @@ export function BackupsPanel() {
     </div>
   )
   return (
-    <>
+    <div className="flex flex-col gap-2 p-3">
       {entry('Lúc mở tab này', core.readOriginal)}
       <Title>Bản sao lưu</Title>
-      <div className="list flex flex-col gap-0.5">
+      <div className="list flex flex-col gap-1">
         {all === null ? <Note>Đang đọc…</Note>
           : all.length ? all.map((b) => entry(when(b), async () => (await report.readBackup(b.file)).slice().buffer as ArrayBuffer))
           : <Note>Chưa có. Bản đầu tiên được tạo ngay khi bạn sửa report.</Note>}
       </div>
-      <Note>Lưu trên máy này, trong %LOCALAPPDATA%\OrcaCrystalReport\backups. Giữ bản đầu tiên và 9 bản mới nhất của mỗi report.</Note>
-    </>
+      <Note className="break-words">Lưu trên máy này, trong %LOCALAPPDATA%\OrcaCrystalReport\backups. Giữ bản đầu tiên và 9 bản mới nhất của mỗi report.</Note>
+    </div>
   )
 }
 
 export function PreviewPanel() {
   const { model, preview } = state
   return (
-    <>
+    <div className="flex flex-col gap-2 p-3">
       <Note>Dữ liệu ở đây là giả, không lấy từ database.{model.data.filter || model.data.groupFilter ? ' Điều kiện lọc của report được bỏ qua, vì dữ liệu giả sẽ không khớp.' : ''}</Note>
       {preview!.replaced.length > 0 && (
         <>
@@ -160,6 +166,6 @@ export function PreviewPanel() {
           {preview!.replaced.map((n) => <div key={n} className="font-mono">@{n}</div>)}
         </>
       )}
-    </>
+    </div>
   )
 }

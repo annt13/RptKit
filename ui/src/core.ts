@@ -4,7 +4,10 @@
 import { Report, toBase64, type Model, type Obj, type Op, type Patch, type Section } from './lib/report'
 import { BOX, KINDS, LINE, SECTIONS, TWIP, isDrawing, shortName } from './lib/constants'
 
-export type Tab = 'props' | 'objects' | 'fields' | 'formulas' | 'data' | 'backups'
+/** The two side panels: one lists what the report has, the other shows what is chosen. */
+export type PanelId = 'list' | 'detail'
+export type ListTab = 'fields' | 'objects' | 'formulas'
+export type Tab = 'props' | 'data' | 'backups'
 export type Preview = { rows: number; pages: number; replaced: string[] }
 
 export const state = {
@@ -12,6 +15,9 @@ export const state = {
   zoom: 1,
   snap: true,
   tab: 'props' as Tab,
+  list: 'fields' as ListTab,
+  /** Why the report could not be opened. */
+  failed: '',
   preview: null as Preview | null,
   section: null as string | null,
   formula: null as string | null,
@@ -68,6 +74,44 @@ export function setTheme(next: Theme) {
   emit()
 }
 
+// ---- the side panels: open or closed, how wide, which side ----
+const PANELS_KEY = 'crystal-editor-panels'
+export const PANEL = { list: { min: 200, usual: 232 }, detail: { min: 264, usual: 280 }, max: 640, page: 240 }
+export type Panels = Record<PanelId, { open: boolean; width: number }> & { swapped: boolean }
+const inRange = (id: PanelId, w: number) => Math.round(Math.min(PANEL.max, Math.max(PANEL[id].min, w)))
+function savedPanels(): Panels {
+  let was: Partial<Panels> = {}
+  try { was = JSON.parse(localStorage.getItem(PANELS_KEY) ?? '{}') as Partial<Panels> } catch { /* start as usual */ }
+  const one = (id: PanelId) => ({ open: was[id]?.open !== false, width: Number.isFinite(was[id]?.width) ? inRange(id, was[id]!.width) : PANEL[id].usual })
+  return { list: one('list'), detail: one('detail'), swapped: was.swapped === true }
+}
+export let panels = savedPanels()
+function savePanels(next: Panels) {
+  panels = next
+  // The frame may refuse storage; the layout then lasts until the tab closes.
+  try { localStorage.setItem(PANELS_KEY, JSON.stringify(panels)) } catch { /* kept in memory */ }
+  emit()
+}
+/** In a narrow tab a panel lies over the page, one at a time, and starts closed; that is not remembered. */
+const narrowTab = matchMedia('(max-width: 767px)')
+let over: PanelId | null = null
+narrowTab.addEventListener('change', () => { over = null; emit() })
+export const isNarrow = () => narrowTab.matches
+/** The preview has no use for the list. */
+export const isOpen = (id: PanelId) => !(id === 'list' && state.preview) && (isNarrow() ? over === id : panels[id].open)
+export function setOpen(id: PanelId, open: boolean) {
+  if (isNarrow()) { over = open ? id : null; emit() }
+  else savePanels({ ...panels, [id]: { ...panels[id], open } })
+}
+export const togglePanel = (id: PanelId) => setOpen(id, !isOpen(id))
+export const swapPanels = () => savePanels({ ...panels, swapped: !panels.swapped })
+/** The widest a panel may be here, so that the page always keeps some room. */
+const room = () => (isNarrow() ? innerWidth * .85 : isOpen('list') && isOpen('detail') ? (innerWidth - PANEL.page) / 2 : innerWidth - PANEL.page)
+/** The same limit for the stylesheet, which follows the tab as it is resized. */
+export const roomCss = () => (isNarrow() ? '85vw' : isOpen('list') && isOpen('detail') ? `calc(50vw - ${PANEL.page / 2}px)` : `calc(100vw - ${PANEL.page}px)`)
+export const fitPanel = (id: PanelId, w: number) => Math.round(Math.min(inRange(id, w), room()))
+export const setWidth = (id: PanelId, w: number) => savePanels({ ...panels, [id]: { ...panels[id], width: fitPanel(id, w) } })
+
 // ---- elements of the design surface ----
 type Props = Partial<HTMLElement> & Record<string, unknown>
 function h<K extends keyof HTMLElementTagNameMap>(tag: K, props: Props = {}, ...children: (Node | string)[]): HTMLElementTagNameMap[K] {
@@ -117,18 +161,22 @@ export async function start() {
 }
 
 async function openBytes(bytes: ArrayBuffer) {
+  state.failed = ''
   say('Đang mở…')
   try {
     const m = await report.open(bytes)
     forgetDrafts()
-    if (!state.model) state.zoom = Math.max(.6, Math.min(1, Math.floor((view.clientWidth - 140) / (m.width / TWIP) * 20) / 20))
+    if (!state.model) state.zoom = Math.max(.5, Math.min(1, Math.floor((view.clientWidth - GUTTER - 40) / (m.width / TWIP + sideMargins(m).reduce((x, y) => x + y)) * 20) / 20))
     show(m)
     say(`${objects.size} đối tượng`)
   } catch (e) {
+    if (state.model) fail(e)
+    else state.failed = (e as Error).message
     say('Không mở được')
-    paper.replaceChildren(h('p', { className: 'err', textContent: `Không mở được report.\n${(e as Error).message}` }))
   }
 }
+
+export const openAgain = () => openBytes(original.slice(0))
 
 /** Text typed in the side panel but not applied yet; it must survive the panel being drawn again. */
 export const drafts = new Map<string, string>()
@@ -181,27 +229,48 @@ function groupLabel(s: Section): string | null {
   return `${SECTIONS[s.kind]} ${g + 1}${alike.length > 1 ? String.fromCharCode(97 + alike.indexOf(s) % 26) : ''}`
 }
 
+export function sectionLabel(s: Section) {
+  const alike = state.model.sections.filter((x) => x.kind === s.kind)
+  return groupLabel(s) ?? SECTIONS[s.kind] + (alike.length > 1 ? ` ${alike.indexOf(s) + 1}` : '')
+}
+
+const GUTTER = 100 // pixels left of the paper for the names of the sections, at any zoom
+/** Left and right page margins in pixels. A subreport has none of its own. */
+const sideMargins = (m: Model) => [m.margins[0], m.margins[2]].map((v) => (m.scope === null ? Math.max(0, v ?? 0) / TWIP : 0)) as [number, number]
+const LABEL = 20
+/** Zooms the paper. The names of the sections stay the same size, so where they fit changes too. */
+function paintZoom() {
+  const { model, zoom } = state
+  paper.style.setProperty('zoom', String(zoom))
+  if (!model) return
+  const [left, right] = sideMargins(model)
+  paper.style.setProperty('--z', String(zoom))
+  paper.style.setProperty('--ml', `${left}px`)
+  paper.style.setProperty('--mr', `${right}px`)
+  let y = 0, free = 0
+  for (const s of model.sections) {
+    const label = sectionNodes.get(s.name)?.firstElementChild as HTMLElement | undefined
+    if (!label) continue
+    const text = sectionLabel(s)
+    // Sections lower than their name push it down, under the name before it.
+    const top = Math.max(y, free)
+    label.style.top = `${top - y}px`
+    label.textContent = text
+    y += s.h / TWIP * zoom
+    free = top + LABEL
+    label.title = [`${text} · ${s.name}`, ...label.title.split('\n').slice(1)].join('\n')
+  }
+}
+
 function redraw() {
   const { model } = state
   if (!model) return
   nodes.clear()
   sectionNodes.clear()
   const all = document.createDocumentFragment()
-  const counts: Record<string, number> = {}
-  let tiny = 0
+  all.append(h('div', { className: 'sheet' }))
   for (const s of model.sections) {
-    const n = (counts[s.kind] = (counts[s.kind] ?? 0) + 1)
-    const many = model.sections.filter((x) => x.kind === s.kind).length > 1
-    const label = h('div', { className: 'lab', textContent: groupLabel(s) ?? SECTIONS[s.kind] + (many ? ` ${n}` : ''), title: s.name })
-    // Sections too low for their name get a small mark each, side by side.
-    tiny = s.h / TWIP < 16 ? tiny + 1 : 0
-    label.dataset.name = s.name
-    if (tiny) {
-      label.classList.add('tiny')
-      label.dataset.name = `${label.textContent} · ${s.name}`
-      label.textContent = ''
-      label.style.left = `${-14 * tiny}px`
-    }
+    const label = h('div', { className: 'lab' })
     label.onclick = () => { selected.clear(); state.section = s.name; state.tab = 'props'; mark(); emit() }
     const el = h('div', { className: 'sec' }, label)
     if (!state.readOnly) {
@@ -216,7 +285,7 @@ function redraw() {
   }
   for (const o of objects.values()) draw(o)
   paper.replaceChildren(all)
-  paper.style.setProperty('zoom', String(state.zoom))
+  paintZoom()
   mark()
 }
 
@@ -230,7 +299,8 @@ function styleSection(s: Section) {
   const flags = [s.npb && 'trang mới trước', s.npa && 'trang mới sau', s.blank && 'ẩn nếu trống', s.under && 'nằm dưới', s.bottom && 'in cuối trang', s.csup && `ẩn khi: ${s.csup}`].filter(Boolean)
   const label = el.firstElementChild as HTMLElement
   label.classList.toggle('flag', flags.length > 0)
-  label.title = [label.dataset.name, ...flags].join('\n')
+  label.classList.toggle('off', s.sup)
+  label.title = [label.title.split('\n')[0], ...flags].join('\n')
 }
 
 const LINES = ['none', 'solid', 'double', 'dashed', 'dotted']
@@ -341,6 +411,7 @@ function apply(p: Patch) {
   }
   if (p.formulasRemoved?.length) model.formulas = model.formulas.filter((f) => !p.formulasRemoved!.includes(f.name))
   for (const o of p.objects) { objects.set(o.name, o); draw(o) }
+  if (p.sections.length) paintZoom()
   if (p.sections.length) for (const o of objects.values()) if (isDrawing(o) && o.sec2 !== o.sec) draw(o)
   if (p.added?.length) { selected.clear(); for (const n of p.added) selected.add(n); state.section = null }
   // Copy the lists React reads, so components that compare them see a change.
@@ -421,7 +492,7 @@ function guides(moving: Obj[]) {
   return {
     move(dx: number, dy: number, freeX: number, freeY: number): [number, number] {
       return [
-        pull(dx, freeX, [start.l, start.r, (start.l + start.r) / 2], xs, lineX, 'left', 104),
+        pull(dx, freeX, [start.l, start.r, (start.l + start.r) / 2], xs, lineX, 'left', GUTTER / state.zoom + sideMargins(state.model)[0]),
         pull(dy, freeY, [start.t, start.b, (start.t + start.b) / 2], ys, lineY, 'top', 0)
       ]
     },
@@ -471,7 +542,7 @@ view.addEventListener('pointerdown', (e) => {
   state.section = null
   if (e.shiftKey || e.ctrlKey) { if (!selected.delete(name)) selected.add(name) }
   else if (!selected.has(name)) { selected.clear(); selected.add(name) }
-  if (state.tab === 'formulas' || state.tab === 'backups') state.tab = 'props'
+  if (state.tab === 'backups') state.tab = 'props'
   mark(); emit()
   if (state.readOnly || !selected.has(name) || chosen().some((o) => o.locked)) return
   const items = chosen()
@@ -563,7 +634,7 @@ function resizeSection(e: PointerEvent, name: string) {
   }, (moved) => { if (moved) void edit([{ op: 'section', name, h: next }]) })
 }
 
-export function openFormula(name: string) { state.formula = name; state.tab = 'formulas'; emit() }
+export function openFormula(name: string) { state.formula = name; setList('formulas') }
 
 view.addEventListener('dblclick', (e) => {
   const o = objects.get((e.target as HTMLElement).closest<HTMLElement>('.o')?.dataset.name ?? '')
@@ -717,13 +788,15 @@ export function align(how: 'left' | 'right' | 'top' | 'width' | 'height') {
 export function setZoom(z: number) {
   state.zoom = Math.min(3, Math.max(.3, Math.round(z * 10) / 10))
   sizePages()
-  paper.style.setProperty('zoom', String(state.zoom))
+  paintZoom()
   emit()
 }
 export function toggleSnap() { state.snap = !state.snap; emit() }
 export const undo = () => run(() => report.undo())
 export const redo = () => run(() => report.redo())
-export function setTab(tab: Tab) { state.tab = tab; emit() }
+/** Asking for a tab also opens the panel, or the click would seem to do nothing. */
+export function setTab(tab: Tab) { state.tab = tab; if (isOpen('detail')) emit(); else setOpen('detail', true) }
+export function setList(tab: ListTab) { state.list = tab; if (isOpen('list')) emit(); else setOpen('list', true) }
 export function selectAll() { for (const n of objects.keys()) selected.add(n); mark(); emit() }
 
 addEventListener('keydown', (e) => {
@@ -732,10 +805,13 @@ addEventListener('keydown', (e) => {
   const ctrl = e.ctrlKey || e.metaKey
   const key = e.key.toLowerCase()
   if (ctrl && key === 'f') { e.preventDefault(); refs.find?.focus(); refs.find?.select(); return }
+  if (ctrl && e.code === 'Backslash') { e.preventDefault(); if (!e.shiftKey) togglePanel('detail'); else if (!state.preview) togglePanel('list'); return }
   if (typing || !state.model) return
   if (state.preview) { if (key === 'escape') closePreview(); return }
   // Tabs move between themselves with the arrow keys.
   if (key.startsWith('arrow') && el.closest('[role=tab],[role=tablist]')) return
+  // An open menu keeps its keys.
+  if (el.closest('[role=menu]')) return
   const { readOnly } = state
   const step = e.shiftKey ? 150 : 15
   const act = ctrl && key === 'z' ? (e.shiftKey ? redo : undo)
@@ -825,7 +901,7 @@ export function closePreview() {
   state.preview = null
   view.replaceChildren(paper)
   pages.replaceChildren()
-  paper.style.setProperty('zoom', String(state.zoom))
+  paintZoom()
   say(`${objects.size} đối tượng`)
 }
 export async function savePdf() {

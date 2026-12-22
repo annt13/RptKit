@@ -1,4 +1,4 @@
-// UI test: the light/dark switch on the toolbar. Works on copies only.
+// UI test: the light/dark button in the status bar. Works on copies only.
 // Needs playwright-core: set UI_DEPS to a folder where it is installed (npm i playwright-core).
 import http from 'node:http'
 import { mkdtempSync } from 'node:fs'
@@ -47,14 +47,14 @@ await page.goto(url + 'light'); await page.waitForSelector('.o', { timeout: 8000
 await page.screenshot({ path: '1-open.png' }); console.log((bytes.length / 1e6).toFixed(1) + ' MB,', sent.length, 'messages, waits', limited)
 const check = (what, ok, more = '') => console.log(ok ? 'ok  ' : 'FAIL', what, ok ? '' : more)
 const bg = () => page.evaluate(() => getComputedStyle(document.querySelector('#app')).backgroundColor)
-const sw = page.getByRole('switch', { name: 'Giao diện tối' })
-check('follows Orca at first', (await sw.getAttribute('aria-checked')) === 'false' && !(await page.evaluate(() => document.documentElement.dataset.theme)))
+const sw = page.getByRole('button', { name: /^Chuyển sang (sáng|tối)$/ })
+check('follows Orca at first', (await sw.getAttribute('aria-label')) === 'Chuyển sang tối' && !(await page.evaluate(() => document.documentElement.dataset.theme)))
 const light = await bg()
 await sw.click(); await page.waitForTimeout(150)
-check('switch turns the editor dark', (await page.evaluate(() => document.documentElement.dataset.theme)) === 'dark' && (await bg()) !== light, await bg())
+check('button turns the editor dark', (await page.evaluate(() => document.documentElement.dataset.theme)) === 'dark' && (await bg()) !== light, await bg())
 await page.screenshot({ path: 't-dark.png' })
 await page.reload(); await page.waitForSelector('.o', { timeout: 80000 })
-check('choice kept after reopening', (await page.evaluate(() => document.documentElement.dataset.theme)) === 'dark' && (await sw.getAttribute('aria-checked')) === 'true')
+check('choice kept after reopening', (await page.evaluate(() => document.documentElement.dataset.theme)) === 'dark' && (await sw.getAttribute('aria-label')) === 'Chuyển sang sáng')
 await sw.click(); await page.waitForTimeout(150)
 check('and back to light', (await page.evaluate(() => document.documentElement.dataset.theme)) === 'light' && (await bg()) === light, await bg())
 await page.screenshot({ path: 't-light.png' })

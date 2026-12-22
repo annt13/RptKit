@@ -20,7 +20,7 @@ npm run build        # build một lần ra plugin\dist\main.js
 npm run typecheck    # kiểm tra kiểu, phải ra 0 lỗi
 ```
 - `src/core.ts`: trạng thái, vùng thiết kế (vẽ trực tiếp bằng DOM cho kéo thả nhanh) và mọi lệnh sửa. React vẽ lại khi `emit()`.
-- `src/components/Toolbar.tsx`, `Side.tsx`, `panels/*.tsx`: thanh công cụ, cột phải và các tab.
+- `src/components/Toolbar.tsx`, `StatusBar.tsx`, `Side.tsx`, `panels/*.tsx`: thanh công cụ, thanh trạng thái, hai cột bên và các tab. Quyết định giao diện: `../DESIGN.md`.
 - `src/components/ui/`: component shadcn/ui. `src/index.css`: màu shadcn lấy từ biến `--orca-*`, nên theo chế độ sáng/tối của Orca.
 - `src/lib/report.ts`: nói chuyện với worker. `src/lib/complete.ts`: gợi ý khi gõ công thức.
 
@@ -33,9 +33,16 @@ npm run typecheck    # kiểm tra kiểu, phải ra 0 lỗi
 - `test/corpus.mjs`: chạy thử trên bản copy của report thật:
   `node test/corpus.mjs ..\Report 200 0/4` (200 file, phần 1 trong 4 phần chạy song song)
 - `test/preview.mjs`: thử xem trước hàng loạt, cùng tham số như trên
-- `test/ui-basic.mjs`, `test/ui-batch12.mjs`, `test/ui-batch3.mjs`, `test/ui-batch4.mjs`, `test/ui-theme.mjs` (switch sáng/tối): thử giao diện trong Edge headless, cách chạy xem `HANDOFF.md`
+- `test/ui-basic.mjs`, `test/ui-batch12.mjs`, `test/ui-batch3.mjs`, `test/ui-batch4.mjs`, `test/ui-theme.mjs` (nút sáng/tối), `test/ui-panel.mjs` (hai cột bên): thử giao diện trong Edge headless, cách chạy xem `HANDOFF.md`
 - `test/batch3.mjs`: định dạng số/ngày, điều kiện, viền, section, đường kẻ/khung/ảnh, tạo/xóa công thức, cùng tham số như trên
 - `test/batch4.mjs`: lọc, sắp xếp, nhóm, tổng, parameter, schema, subreport, cùng tham số như trên
+
+## Hai cột bên
+- Cột trái: Field, Đối tượng, Công thức. Cột phải: Thuộc tính, Dữ liệu (thêm Sao lưu khi bấm nút đồng hồ trên thanh công cụ).
+- Đóng/mở: nút ở hai đầu thanh công cụ, hoặc Ctrl+Shift+\ (cột Field) và Ctrl+\ (cột Thuộc tính).
+- Đổi độ rộng: kéo mép cột; bấm đúp mép để về cỡ gốc; kéo sát vào để đóng. Cột Field từ 200px, cột Thuộc tính từ 264px, tối đa 640px, và trang luôn còn ít nhất 240px.
+- Đổi chỗ hai cột: nút mũi tên hai chiều ở thanh trạng thái.
+- Lựa chọn được nhớ cho lần mở sau. Tab hẹp dưới 768px thì cột nằm đè lên trang, mỗi lần một cột.
 
 ## Tab Dữ liệu
 - **Điều kiện lọc**: lọc dòng và lọc nhóm, có kiểm tra cú pháp. Xem trước bỏ qua điều kiện lọc, vì dữ liệu giả không khớp.

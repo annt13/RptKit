@@ -1,10 +1,14 @@
 // The "Dữ liệu" tab: filters, sorting, groups, totals, parameters, data source and subreports.
+import type * as React from 'react'
 import { useRef, useState } from 'react'
-import { ArrowDown, ArrowUp, Database, Plus, X } from 'lucide-react'
+import { ArrowDown, ArrowUp, Database, Ellipsis, Pencil, Plus, Trash2 } from 'lucide-react'
 import * as core from '@/core'
-import { state, drafts, edit, slowEdit, report } from '@/core'
-import type { Param, Sort } from '@/lib/report'
-import { Btn, Card, Check, CodeArea, Group, Line, Mini, Note, Row, Select, Title, ctrlEnter, itemClass } from '@/components/common'
+import { state, drafts, objects, edit, slowEdit, report } from '@/core'
+import type { Obj, Param, Sort } from '@/lib/report'
+import { shortName } from '@/lib/constants'
+import { Btn, Card, Check, CodeArea, Group, Line, Mini, Note, Row, Select, Title, Unsaved, ctrlEnter, itemClass } from '@/components/common'
+import { Button } from '@/components/ui/button'
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
 import { Input } from '@/components/ui/input'
 import { Textarea } from '@/components/ui/textarea'
 import { NativeSelect } from '@/components/ui/native-select'
@@ -21,20 +25,51 @@ core.onForget(() => { form = null })
 const crlf = (s: string) => s.replace(/\r?\n/g, '\r\n')
 const lf = (s: string) => s.replace(/\r\n?/g, '\n')
 const short = (ds: string) => ds.replace(/^\{|\}$/g, '')
+const many = (n: number, noun: string) => (n ? `${n} ${noun}` : 'Không có')
+
+/** One line of a list: what it is, then its actions. */
+const Item = ({ name, title, children, onClick }: { name: string; title: string; children?: React.ReactNode; onClick?: () => unknown }) => (
+  <div className="line flex h-7 items-center gap-1 rounded-md pl-2 hover:bg-accent">
+    {onClick
+      ? <button type="button" className="name min-w-0 flex-1 truncate text-left font-mono hover:underline" title={title} onClick={() => void onClick()}>{name}</button>
+      : <span className="name min-w-0 flex-1 truncate font-mono" title={title}>{name}</span>}
+    {children}
+  </div>
+)
+type Action = { text: string; icon: React.ReactNode; run: () => unknown; disabled?: boolean; danger?: boolean }
+const More = ({ label, actions }: { label: string; actions: Action[] }) => (
+  <DropdownMenu modal={false}>
+    <DropdownMenuTrigger asChild><Button variant="ghost" size="icon" aria-label={label} title="Thêm thao tác" disabled={state.readOnly}><Ellipsis /></Button></DropdownMenuTrigger>
+    <DropdownMenuContent align="end">
+      {actions.map((a) => <DropdownMenuItem key={a.text} danger={a.danger} disabled={a.disabled} onSelect={() => void a.run()}>{a.icon}{a.text}</DropdownMenuItem>)}
+    </DropdownMenuContent>
+  </DropdownMenu>
+)
+const shown = new Set<string>()
+core.onForget(() => shown.clear())
+/** A quiet "add" line that turns into the form it stands for, and stays open for the next one. */
+function Adder({ id, text, children }: { id: string; text: string; children: React.ReactNode }) {
+  const [, force] = useState(0)
+  if (shown.has(id)) return <>{children}</>
+  return <Button variant="ghost" className="justify-start px-2 text-muted-foreground" disabled={state.readOnly} onClick={() => { shown.add(id); force((n) => n + 1) }}><Plus />{text}</Button>
+}
 
 export function DataPanel() {
   const { data, scope } = state.model
   return (
     <>
       <datalist id="ds">{core.fieldNames().map((value, i) => <option key={i} value={value} />)}</datalist>
-      <Group title="Điều kiện lọc"><FilterBox isGroup={false} /><FilterBox isGroup /></Group>
-      <Group title="Sắp xếp"><Sorts /></Group>
-      <Group title="Nhóm"><Groups /></Group>
-      <Group title="Tổng cộng"><Totals /></Group>
-      <Group title="Parameter"><Params /></Group>
-      <Group title="Nguồn dữ liệu"><Source /></Group>
+      <Group title="Điều kiện lọc" sum={drafts.has('filter') || drafts.has('groupFilter') ? <span className="text-warning">Chưa áp dụng</span> : many([data.filter, data.groupFilter].filter((x) => x.trim()).length, 'điều kiện')}>
+        <FilterBox isGroup={false} />
+        {data.groupFilter.trim() || drafts.has('groupFilter') ? <FilterBox isGroup /> : <Adder id="groupFilter" text="Thêm lọc nhóm"><FilterBox isGroup /></Adder>}
+      </Group>
+      <Group title="Sắp xếp" sum={many(data.sorts.length, 'field')}><Sorts /></Group>
+      <Group title="Nhóm" sum={data.groups.map((g) => shortName(g.ds)).join(', ') || 'Không có'}><Groups /></Group>
+      <Group title="Tổng cộng" sum={many(totals().length, 'field')}><Totals /></Group>
+      <Group title="Parameter" sum={many(data.params.length, 'parameter')}><Params /></Group>
+      <Group title="Nguồn dữ liệu" sum={data.tables[0]?.at.split(/[\\/]/).at(-1) || many(data.tables.length, 'bảng')}><Source /></Group>
       {scope === null && (
-        <Group title="Subreport">
+        <Group title="Subreport" sum={many(data.subs.length, 'subreport')}>
           {data.subs.length ? (
             <>
               <Note>Bấm đúp vào subreport trên trang cũng mở được.</Note>
@@ -73,28 +108,30 @@ function FilterBox({ isGroup }: { isGroup: boolean }) {
   const key = isGroup ? 'groupFilter' : 'filter'
   const now = lf(state.model.data[key])
   const area = useRef<HTMLTextAreaElement>(null)
-  const [message, setMessage] = useState<{ error: boolean; text: string } | null>(null)
-  const test = async () => {
-    try {
-      const error = await report.checkFilter(crlf(area.current!.value), isGroup)
-      setMessage({ error: !!error, text: error ?? 'Điều kiện hợp lệ.' })
-      return !error
-    } catch (e) { core.fail(e); return false }
+  const [message, setMessage] = useState('')
+  const dirty = drafts.has(key)
+  const keep = (v: string) => {
+    if (v === now) drafts.delete(key)
+    else drafts.set(key, v)
+    if (drafts.has(key) !== dirty) core.emit()
   }
-  const set = (text: string) => edit([{ op: 'filter', group: isGroup, text: crlf(text.trim()) }], () => { drafts.delete(key); setMessage(null); core.emit() })
-  const apply = async () => { if (await test()) await set(area.current!.value) }
+  const undo = () => { area.current!.value = now; setMessage(''); keep(now) }
+  const apply = async () => {
+    const text = area.current!.value
+    try {
+      const error = text.trim() && await report.checkFilter(crlf(text), isGroup)
+      setMessage(error || '')
+      if (!error) await edit([{ op: 'filter', group: isGroup, text: crlf(text.trim()) }], () => { drafts.delete(key); core.emit() })
+    } catch (e) { core.fail(e) }
+  }
   return (
     <div className="flex flex-col gap-1.5">
-      <Note>{isGroup ? 'Lọc nhóm: chỉ in nhóm thỏa điều kiện (dùng được Sum, Count…)' : 'Lọc dòng: chỉ lấy dòng thỏa điều kiện'}</Note>
-      <CodeArea key={now} areaRef={area} defaultValue={drafts.get(key) ?? now} aria-label={isGroup ? 'Lọc nhóm' : 'Lọc dòng'} className="small min-h-12"
+      <Note>{isGroup ? 'Chỉ in nhóm thỏa điều kiện (dùng được Sum, Count…).' : 'Chỉ lấy dòng thỏa điều kiện.'}</Note>
+      <CodeArea key={now} areaRef={area} defaultValue={drafts.get(key) ?? now} aria-label={isGroup ? 'Lọc nhóm' : 'Lọc dòng'} className="small min-h-14"
         placeholder={isGroup ? 'Ví dụ: Sum({Table.SoTien}, {Table.Khoa}) > 0' : 'Ví dụ: {Table.SoTien} > 0'}
-        onInput={(v) => { if (v === now) drafts.delete(key); else drafts.set(key, v) }} onKeyDown={ctrlEnter(apply)} />
-      <Line>
-        <Btn size="xs" label="Kiểm tra cú pháp" onClick={test}>Kiểm tra</Btn>
-        <Btn size="xs" variant="default" label="Áp dụng (Ctrl+Enter)" onClick={apply} disabled={state.readOnly}>Áp dụng</Btn>
-        <Btn size="xs" label={isGroup ? 'Bỏ lọc nhóm' : 'Bỏ lọc dòng'} onClick={() => set('')} disabled={state.readOnly || !now}>Bỏ</Btn>
-      </Line>
-      {message && <div className={message.error ? 'err whitespace-pre-wrap text-destructive' : 'muted text-muted-foreground'}>{message.text}</div>}
+        onInput={keep} onKeyDown={ctrlEnter(apply)} />
+      {message && <div className="err whitespace-pre-wrap text-destructive">{message}</div>}
+      {dirty && <Unsaved onUndo={undo} onApply={apply} disabled={state.readOnly} />}
     </div>
   )
 }
@@ -110,19 +147,25 @@ function Sorts() {
   return (
     <>
       {groups.length > 0 && <Note>Nhóm được sắp xếp trước, rồi tới các field dưới đây.</Note>}
-      {sorts.length ? sorts.map((s, i) => (
-        <div key={s.ds} className="line flex items-center gap-1">
-          <span className="name min-w-0 flex-1 truncate font-mono" title={s.ds}>{short(s.ds)}</span>
-          <Mini label={`Đổi chiều sắp xếp ${short(s.ds)}`} onClick={() => set(sorts.map((x, j) => (j === i ? { ...x, dir: x.dir === 1 ? 0 : 1 } : x)))} disabled={readOnly}>{s.dir === 1 ? 'Giảm' : 'Tăng'}</Mini>
-          <Mini label="Ưu tiên hơn" onClick={() => set(swap(sorts, i, i - 1))} disabled={readOnly || i === 0}><ArrowUp /></Mini>
-          <Mini label="Ưu tiên sau" onClick={() => set(swap(sorts, i, i + 1))} disabled={readOnly || i === sorts.length - 1}><ArrowDown /></Mini>
-          <Mini label={`Bỏ sắp xếp ${short(s.ds)}`} onClick={() => set(sorts.filter((_, j) => j !== i))} disabled={readOnly}><X /></Mini>
+      {sorts.length > 0 && (
+        <div className="flex flex-col gap-1">
+          {sorts.map((s, i) => (
+            <Item key={s.ds} name={short(s.ds)} title={s.ds}>
+              <Mini variant="ghost" className="text-muted-foreground" label={`Đổi chiều sắp xếp ${short(s.ds)}`} onClick={() => set(sorts.map((x, j) => (j === i ? { ...x, dir: x.dir === 1 ? 0 : 1 } : x)))} disabled={readOnly}>{s.dir === 1 ? 'Giảm' : 'Tăng'}</Mini>
+              <More label={`Thao tác với ${short(s.ds)}`} actions={[
+                { text: 'Ưu tiên hơn', icon: <ArrowUp />, run: () => set(swap(sorts, i, i - 1)), disabled: i === 0 },
+                { text: 'Ưu tiên sau', icon: <ArrowDown />, run: () => set(swap(sorts, i, i + 1)), disabled: i === sorts.length - 1 },
+                { text: 'Bỏ sắp xếp', icon: <Trash2 />, run: () => set(sorts.filter((_, j) => j !== i)), danger: true }]} />
+            </Item>
+          ))}
         </div>
-      )) : <Note>Chưa sắp xếp dòng.</Note>}
-      <div className="flex items-center gap-1">
-        <PickerInput inputRef={ref} onEnter={add} />
-        <Mini label="Thêm sắp xếp" onClick={add} disabled={readOnly}><Plus />Thêm</Mini>
-      </div>
+      )}
+      <Adder id="sort" text="Thêm field sắp xếp">
+        <div className="flex items-center gap-1">
+          <PickerInput inputRef={ref} onEnter={add} />
+          <Btn label="Thêm sắp xếp" className="px-2" onClick={add} disabled={readOnly}>Thêm</Btn>
+        </div>
+      </Adder>
     </>
   )
 }
@@ -133,27 +176,33 @@ function GroupCard({ index }: { index: number }) {
   const g = groups[index]!
   const next = usePicker()
   const change = () => { const ds = next.read(); if (ds) void slowEdit({ op: 'groupEdit', index, ds }) }
+  const [editing, setEditing] = useState(false)
+  const text = `${index + 1}. ${short(g.ds)}`
   return (
-    <Card>
-      <div className="flex items-center gap-1">
-        <button type="button" className="name min-w-0 flex-1 truncate text-left font-medium hover:underline" title={`${g.ds}\nBấm để tới đầu nhóm`}
-          onClick={() => core.showSection(g.secs[0]!)}>{index + 1}. {short(g.ds)}</button>
-        <Mini label="Đưa nhóm ra ngoài" onClick={() => slowEdit({ op: 'groupMove', index, to: index - 1 })} disabled={readOnly || index === 0}><ArrowUp /></Mini>
-        <Mini label="Đưa nhóm vào trong" onClick={() => slowEdit({ op: 'groupMove', index, to: index + 1 })} disabled={readOnly || index === groups.length - 1}><ArrowDown /></Mini>
-        <Mini label={`Xóa nhóm ${short(g.ds)} cùng mọi thứ trong đầu và cuối nhóm`} disabled={readOnly}
-          onClick={() => slowEdit({ op: 'groupDelete', index }, () => core.say(`Đã xóa nhóm ${short(g.ds)} · Ctrl+Z để lấy lại`))}><X /></Mini>
-      </div>
-      <div className="flex gap-1">
-        <Select options={[[0, 'Tăng dần'], [1, 'Giảm dần'], [2, 'Thứ tự gốc']]} value={g.dir} set={(dir) => slowEdit({ op: 'groupEdit', index, dir })} />
-        {g.date !== undefined && <Select options={DATES} value={g.date} set={(date) => slowEdit({ op: 'groupEdit', index, date })} />}
-      </div>
-      {g.custom ? <Note>Nhóm theo khoảng tự đặt; chỉ sửa khoảng được trong Crystal Designer.</Note> : (
-        <div className="flex items-center gap-1">
-          <PickerInput inputRef={next.ref} onEnter={change} placeholder="Đổi sang field…" />
-          <Mini label="Đổi field nhóm" onClick={change} disabled={readOnly}>Đổi</Mini>
+    <div className={cn('card', editing && 'flex flex-col gap-1.5 rounded-md border pb-2')}>
+      <Item name={text} title={`${g.ds}\nBấm để tới đầu nhóm`} onClick={() => core.showSection(g.secs[0]!)}>
+        <Mini variant="ghost" className="text-muted-foreground" label={`Đổi chiều nhóm ${short(g.ds)}`} disabled={readOnly} onClick={() => slowEdit({ op: 'groupEdit', index, dir: g.dir === 0 ? 1 : 0 })}>{['Tăng', 'Giảm'][g.dir] ?? 'Gốc'}</Mini>
+        <More label={`Thao tác với nhóm ${index + 1}`} actions={[
+          { text: editing ? 'Đóng phần sửa' : 'Sửa nhóm', icon: <Pencil />, run: () => setEditing(!editing) },
+          { text: 'Đưa nhóm ra ngoài', icon: <ArrowUp />, run: () => slowEdit({ op: 'groupMove', index, to: index - 1 }), disabled: index === 0 },
+          { text: 'Đưa nhóm vào trong', icon: <ArrowDown />, run: () => slowEdit({ op: 'groupMove', index, to: index + 1 }), disabled: index === groups.length - 1 },
+          { text: 'Xóa nhóm và phần đầu, cuối nhóm', icon: <Trash2 />, danger: true, run: () => slowEdit({ op: 'groupDelete', index }, () => core.say(`Đã xóa nhóm ${short(g.ds)} · Ctrl+Z để lấy lại`)) }]} />
+      </Item>
+      {editing && (
+        <div className="flex flex-col gap-1.5 px-2">
+          <div className="flex gap-1">
+            <Select aria-label="Chiều sắp xếp nhóm" options={[[0, 'Tăng dần'], [1, 'Giảm dần'], [2, 'Thứ tự gốc']]} value={g.dir} set={(dir) => slowEdit({ op: 'groupEdit', index, dir })} />
+            {g.date !== undefined && <Select aria-label="Gom ngày theo" options={DATES} value={g.date} set={(date) => slowEdit({ op: 'groupEdit', index, date })} />}
+          </div>
+          {g.custom ? <Note>Nhóm theo khoảng tự đặt; chỉ sửa khoảng được trong Crystal Designer.</Note> : (
+            <div className="flex items-center gap-1">
+              <PickerInput inputRef={next.ref} onEnter={change} placeholder="Đổi sang field…" />
+              <Btn label="Đổi field nhóm" className="px-2" onClick={change} disabled={readOnly}>Đổi</Btn>
+            </div>
+          )}
         </div>
       )}
-    </Card>
+    </div>
   )
 }
 
@@ -163,16 +212,21 @@ function Groups() {
   const add = () => { const ds = adding.read(); if (ds) void slowEdit({ op: 'groupAdd', ds }) }
   return (
     <>
-      {groups.length ? groups.map((g, i) => <GroupCard key={`${i}:${g.ds}`} index={i} />) : <Note>Report chưa có nhóm.</Note>}
-      <Note>Nhóm mới nằm trong cùng, kèm vùng Đầu nhóm và Cuối nhóm.</Note>
-      <div className="flex items-center gap-1">
-        <PickerInput inputRef={adding.ref} onEnter={add} />
-        <Mini label="Thêm nhóm" onClick={add} disabled={state.readOnly}><Plus />Thêm</Mini>
-      </div>
+      {groups.length > 0 && <div className="flex flex-col gap-1">{groups.map((g, i) => <GroupCard key={`${i}:${g.ds}`} index={i} />)}</div>}
+      <Adder id="group" text="Thêm nhóm">
+        <Note>Nhóm mới nằm trong cùng, kèm vùng Đầu nhóm và Cuối nhóm.</Note>
+        <div className="flex items-center gap-1">
+          <PickerInput inputRef={adding.ref} onEnter={add} />
+          <Btn label="Thêm nhóm" className="px-2" onClick={add} disabled={state.readOnly}>Thêm</Btn>
+        </div>
+      </Adder>
     </>
   )
 }
 
+/** Total fields on the page: Sum ({Table.Field}, {Table.Group}). */
+const totals = () => [...objects.values()].filter((o: Obj) => /^(?!GroupName)\w+ \(\{/.test(o.ds ?? ''))
+const sectionName = (o: Obj) => { const s = core.sectionOf(o.sec); return s ? core.sectionLabel(s) : o.sec }
 function Totals() {
   const { groups } = state.model.data
   const { ref, read } = usePicker()
@@ -188,16 +242,27 @@ function Totals() {
   }
   return (
     <>
-      <Note>Field tổng được đặt thẳng cột với field chi tiết, theo cùng định dạng.</Note>
-      <Row label="Field"><PickerInput inputRef={ref} onEnter={add} defaultValue={core.chosenField()} /></Row>
-      <Row label="Phép tính"><NativeSelect ref={how}>{TOTALS.map(([v, text]) => <option key={v} value={String(v)}>{text}</option>)}</NativeSelect></Row>
-      <Row label="Đặt ở">
-        <NativeSelect ref={where}>
-          <option value="-1">Cuối báo cáo</option>
-          {groups.map((g, i) => <option key={i} value={String(i)}>Cuối nhóm {i + 1}: {short(g.ds)}</option>)}
-        </NativeSelect>
-      </Row>
-      <Btn size="xs" variant="default" label="Thêm field tổng" onClick={add} disabled={state.readOnly}><Plus />Thêm field tổng</Btn>
+      {totals().length > 0 && (
+        <div className="flex flex-col gap-1">
+          {totals().map((o) => (
+            <Item key={o.name} name={shortName(o.ds!)} title={`${o.ds}\nBấm để tới field này`} onClick={() => { core.choose([o.name]); core.showObject(o.name) }}>
+              <span className="shrink-0 pr-2 text-muted-foreground">{sectionName(o)}</span>
+            </Item>
+          ))}
+        </div>
+      )}
+      <Adder id="total" text="Thêm field tổng">
+        <Note>Field tổng được đặt thẳng cột với field chi tiết, theo cùng định dạng.</Note>
+        <Row label="Field"><PickerInput inputRef={ref} onEnter={add} defaultValue={core.chosenField()} /></Row>
+        <Row label="Phép tính"><NativeSelect ref={how}>{TOTALS.map(([v, text]) => <option key={v} value={String(v)}>{text}</option>)}</NativeSelect></Row>
+        <Row label="Đặt ở">
+          <NativeSelect ref={where}>
+            <option value="-1">Cuối báo cáo</option>
+            {groups.map((g, i) => <option key={i} value={String(i)}>Cuối nhóm {i + 1}: {short(g.ds)}</option>)}
+          </NativeSelect>
+        </Row>
+        <Btn label="Thêm field tổng" onClick={add} disabled={state.readOnly} />
+      </Adder>
     </>
   )
 }
@@ -210,18 +275,20 @@ function Params() {
   return (
     <>
       {list.length ? (
-        <div className="flex flex-col">
+        <div className="flex flex-col gap-1">
           {list.map((p) => (
             <div key={p.name} className={cn(itemClass(!!form && !form.isNew && form.name === p.name), 'font-mono')} title={p.prompt || p.name}
-              onClick={() => { form = form?.name === p.name && !form.isNew ? null : { ...p, isNew: false, text: valueText(p) }; core.emit() }}>{p.name}</div>
+              onClick={() => { form = form?.name === p.name && !form.isNew ? null : { ...p, isNew: false, text: valueText(p) }; core.emit() }}>
+              <span className="name min-w-0 flex-1 truncate">?{p.name}</span><span className="shrink-0 font-sans font-normal text-muted-foreground">{TYPES.find(([v]) => v === p.vt)?.[1]}</span>
+            </div>
           ))}
         </div>
       ) : <Note>{scope === null ? 'Report không có parameter.' : 'Subreport không có parameter.'}</Note>}
       {scope === null && (
-        <Btn size="xs" label="Tạo parameter mới" disabled={state.readOnly} onClick={() => {
+        <Button variant="ghost" className="justify-start px-2 text-muted-foreground" aria-label="Tạo parameter mới" disabled={state.readOnly} onClick={() => {
           form = { isNew: true, text: '', name: '', vt: 11, prompt: '', multi: false, range: 1, custom: true, optional: false, values: [], ranges: false, fixed: null }
           core.emit()
-        }}><Plus />Parameter mới</Btn>
+        }}><Plus />Tạo parameter</Button>
       )}
       {form && <ParamForm key={form.isNew ? '\u0000new' : form.name} p={form} />}
     </>
@@ -298,7 +365,7 @@ function Source() {
       <Note>Đổi file schema (.xsd, .xml) cho mọi bảng, cũng là cách nhận cột mới. Dán đường dẫn đầy đủ của file trên máy này:</Note>
       <Input ref={input} aria-label="File schema" defaultValue={drafts.get('schema') ?? ''} placeholder="D:\Schema\BaoCao.xsd" spellCheck={false} className="font-mono"
         onInput={(e) => { drafts.set('schema', e.currentTarget.value) }} onKeyDown={(e) => { if (e.key === 'Enter') void apply() }} />
-      <Btn size="xs" label="Đổi schema cho mọi bảng" onClick={apply} disabled={state.readOnly}>Đổi schema</Btn>
+      <Btn label="Đổi schema cho mọi bảng" onClick={apply} disabled={state.readOnly}>Đổi schema</Btn>
     </>
   )
 }

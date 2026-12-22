@@ -67,7 +67,7 @@ await other.goto(url + 'light?2'); await other.waitForSelector('.o'); const m0 =
 check('paste into another report', (await count(other)) === m0 + 1, await toast(other)); await flush(other); bytes = keep; await other.goto('about:blank'); await other.close(); await flush()
 // same height, distribute
 await page.keyboard.press('Escape'); const names = await texts.evaluateAll((l) => l.slice(0, 60).map((e) => [e.dataset.name, e.parentElement.dataset.sec])); const sec = names.find(([, s]) => names.filter((x) => x[1] === s).length > 2)?.[1]
-await page.click('#tabs button:nth-child(2)'); await page.waitForTimeout(150); await page.screenshot({ path: '7-objects.png' })
+await page.click('#list-tabs button:nth-child(2)'); await page.waitForTimeout(150); await page.screenshot({ path: '7-objects.png' })
 check('object list', (await page.locator('.list .item').count()) === Math.min(300, await count()))
 for (const [n] of names.filter((x) => x[1] === sec).slice(0, 3)) await page.locator('.list .item', { hasText: n }).filter({ has: page.locator('span.muted', { hasText: new RegExp('(^|\\s)' + n + '$') }) }).first().click({ modifiers: ['Control'] })
 check('list selects three', (await page.locator('.o.sel').count()) === 3)

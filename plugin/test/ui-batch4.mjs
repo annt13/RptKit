@@ -51,59 +51,66 @@ const sel = async (name) => { await page.evaluate((n) => document.querySelector(
 const openGroup = async (title) => { const d = page.locator(`[data-group="${title}"]`); if ((await d.locator('[data-slot=accordion-item]').getAttribute('data-state')) !== 'open') await d.locator('[data-slot=accordion-trigger]').click(); return d.locator('[data-slot=accordion-content]') }
 const slow = async () => { await page.waitForFunction(() => !document.querySelector('#body.busy'), null, { timeout: 30000 }); await quiet() }
 const press = async (where, name) => { await where.getByRole('button', { name, exact: true }).click(); await slow() }
+/** Forms that start as an "add" line. */
+const reveal = async (g, text) => { const b = g.getByRole('button', { name: text, exact: true }); if (!(await g.locator('input').count())) { await b.click(); await page.waitForTimeout(80) } }
+const menu = async (g, of, item) => { await g.getByRole('button', { name: of }).last().click(); await page.getByRole('menuitem', { name: item }).click() }
 const dataTab = () => page.click('#tabs button:has-text("Dữ liệu")')
 await dataTab()
-check('five tabs fit', await page.evaluate(() => { const t = document.querySelector('#tabs'); return t.scrollWidth <= t.clientWidth }))
+check('tabs fit in both columns', await page.evaluate(() => ['#tabs', '#list-tabs'].every((s) => { const t = document.querySelector(s); return t.scrollWidth <= t.clientWidth })))
+check('nothing to apply yet', (await page.getByRole('button', { name: 'Áp dụng (Ctrl+Enter)' }).count()) === 0)
 const FIELD = await page.evaluate(() => [...document.querySelectorAll('#ds option')].map((o) => o.value).filter((v) => /^\{[^?@#]/.test(v)))
 // --- filter
 let g = await openGroup('Điều kiện lọc')
 const filter = () => page.getByLabel('Lọc dòng', { exact: true })
-await filter().fill('1 + 1'); await g.getByRole('button', { name: 'Kiểm tra cú pháp' }).first().click(); await quiet()
+await filter().fill('1 + 1'); await g.getByRole('button', { name: 'Áp dụng (Ctrl+Enter)' }).click(); await quiet()
 check('filter must be true or false', /đúng hoặc sai/.test(await g.textContent()), await g.textContent())
 const text = `not isnull(${FIELD[0]})`
 await filter().fill(text); await filter().press('Control+Enter'); await quiet()
-check('filter applied', (await filter().inputValue()) === text && await g.getByRole('button', { name: 'Bỏ lọc dòng' }).isEnabled(), await toast())
+check('filter applied', (await filter().inputValue()) === text && (await g.getByRole('button', { name: 'Áp dụng (Ctrl+Enter)' }).count()) === 0, await toast())
 await filter().fill(text + ' // nháp')
 // --- sorting
 g = await openGroup('Sắp xếp')
 const rows = async () => g.locator('.name').count(), before = await rows()
 const grouped = await page.evaluate(() => [...document.querySelectorAll('.card button.name')].map((e) => e.title.split('\n')[0]))
 const free = FIELD.filter((x) => !grouped.includes(x))
+await reveal(g, 'Thêm field sắp xếp')
 for (const ds of free.slice(0, 2)) { await g.locator('input').fill(ds); await g.getByRole('button', { name: 'Thêm sắp xếp' }).click(); await quiet() }
 check('two sorts added', (await rows()) === before + 2, await toast())
 check('draft filter survives', (await filter().inputValue()).endsWith('// nháp'))
 await g.locator('input').fill('khong_co_field'); await g.getByRole('button', { name: 'Thêm sắp xếp' }).click()
 check('unknown field refused', /không có field/.test(await toast()), await toast())
-await g.getByRole('button', { name: 'Ưu tiên hơn' }).last().click(); await quiet()
+await menu(g, /^Thao tác với/, 'Ưu tiên hơn'); await quiet()
 check('sort moved up', (await g.locator('.name').nth(before).getAttribute('title')) === free[1])
 await page.screenshot({ path: '4a-filter-sort.png' })
 // --- group
 g = await openGroup('Nhóm')
 const secs = await page.locator('.sec').count(), cards = await g.locator('.card').count()
-await g.locator('input').last().fill(free[2]); await press(g, 'Thêm nhóm')
+await reveal(g, 'Thêm nhóm'); await g.locator('input').last().fill(free[2]); await press(g, 'Thêm nhóm')
 check('group added with its sections', (await g.locator('.card').count()) === cards + 1 && (await page.locator('.sec').count()) === secs + 2, await toast())
 await g.locator('.card').last().locator('button.name').click(); await page.waitForTimeout(150)
 const head = await page.evaluate(() => document.querySelector('.lab.on')?.parentElement.dataset.sec)
 check('group header shown, with the group name', !!head && (await page.locator(`.sec[data-sec="${head}"] .o`).count()) === 1)
+await menu(g, /^Thao tác với nhóm/, 'Sửa nhóm')
 await g.locator('.card').last().locator('select').first().selectOption({ label: 'Giảm dần' }); await slow()
 check('group direction', (await g.locator('.card').last().locator('select').first().inputValue()) === '1', await toast())
 await page.screenshot({ path: '4b-group.png' })
 // --- total
 const objs = await count()
 g = await openGroup('Tổng cộng')
-await g.locator('input').fill(free[2]); await g.locator('select').first().selectOption({ label: 'Đếm (Count)' }); await g.locator('select').last().selectOption(String(cards)); await press(g, 'Thêm field tổng')
+await reveal(g, 'Thêm field tổng'); await g.locator('input').fill(free[2]); await g.locator('select').first().selectOption({ label: 'Đếm (Count)' }); await g.locator('select').last().selectOption(String(cards)); await press(g, 'Thêm field tổng')
 check('total added and chosen', (await count()) === objs + 1 && (await page.locator('.o.sel').count()) === 1, await toast())
+check('total listed', (await g.locator('.line').count()) > 0)
 // --- parameter
 g = await openGroup('Parameter')
 await g.getByRole('button', { name: 'Tạo parameter mới' }).click()
 await g.locator('.row', { hasText: 'Tên' }).locator('input').fill('orca_loai'); await g.locator('.row', { hasText: 'Lời nhắc' }).locator('input').fill('Chọn loại')
 await page.getByLabel('Giá trị chọn sẵn').fill('A | Loại A\nB'); await press(g, 'Tạo parameter')
-check('parameter created', (await g.locator('.item', { hasText: /^orca_loai$/ }).count()) === 1 && (await page.getByLabel('Giá trị chọn sẵn').inputValue()) === 'A | Loại A\nB', await toast())
+check('parameter created', (await g.locator('.item .name', { hasText: /^\?orca_loai$/ }).count()) === 1 && (await page.getByLabel('Giá trị chọn sẵn').inputValue()) === 'A | Loại A\nB', await toast())
 await page.screenshot({ path: '4c-parameter.png' })
 await filter().fill(`${free.find(Boolean)} = {?orca_loai}`); const bound = await filter().inputValue()
 await filter().press('Control+Enter'); await quiet()
-const accepted = await (await openGroup('Điều kiện lọc')).getByRole('button', { name: 'Bỏ lọc dòng' }).isEnabled() && !/Error|Lỗi/i.test(await toast())
-if (accepted && (await filter().inputValue()) === bound) { await press(await openGroup('Parameter'), 'Xóa parameter'); check('parameter in use kept', /lọc đang dùng|đang được dùng/.test(await toast()) || (await g.locator('.item', { hasText: /^orca_loai$/ }).count()) === 1, await toast()) }
+const accepted = (await (await openGroup('Điều kiện lọc')).getByRole('button', { name: 'Áp dụng (Ctrl+Enter)' }).count()) === 0 && !/Error|Lỗi/i.test(await toast())
+if (accepted && (await filter().inputValue()) === bound) { await press(await openGroup('Parameter'), 'Xóa parameter'); check('parameter in use kept', /lọc đang dùng|đang được dùng/.test(await toast()) || (await g.locator('.item .name', { hasText: /^\?orca_loai$/ }).count()) === 1, await toast()) }
 // --- schema
 g = await openGroup('Nguồn dữ liệu')
 await page.getByLabel('File schema').fill('C:\\khong\\co.xsd'); await press(g, 'Đổi schema cho mọi bảng')
@@ -130,7 +137,7 @@ check('main report first after reopening', (await page.locator('.crumb').count()
 check('filter kept', (await filter().inputValue()).length > 5)
 check('sorts kept', (await (await openGroup('Sắp xếp')).locator('.name').count()) === before + 2)
 check('group kept', (await (await openGroup('Nhóm')).locator('.card').count()) === cards + 1)
-check('parameter kept', (await (await openGroup('Parameter')).locator('.item', { hasText: /^orca_loai$/ }).count()) === 1)
+check('parameter kept', (await (await openGroup('Parameter')).locator('.item .name', { hasText: /^\?orca_loai$/ }).count()) === 1)
 await (await openGroup('Subreport')).getByRole('button').first().click(); await quiet()
 check('subreport text kept', (await count()) === inside + 1)
 await page.getByRole('button', { name: 'Quay lại report chính' }).click(); await quiet(); await openGroup('Nhóm')
