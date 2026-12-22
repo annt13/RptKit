@@ -1,5 +1,5 @@
 // Page setup of the main report: paper, orientation and margins. All sizes in twips.
-// Found by testing (save, reopen, export): see notes/page.md.
+// Found by testing (save, reopen, export): see the SDK bugs in HANDOFF.md.
 using System;
 using System.Collections;
 using System.Collections.Generic;

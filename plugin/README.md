@@ -1,6 +1,6 @@
 # Crystal Report Editor cho Orca
 
-Mở và sửa file `.rpt` ngay trong tab editor của Orca.
+Mở và sửa file `.rpt` ngay trong tab editor của Orca; sửa hàng loạt nhiều file; cho AI sửa report qua MCP.
 
 **Cần có:** Windows và SAP Crystal Reports runtime for .NET Framework, bản 64-bit (13.0.4000).
 
@@ -28,14 +28,44 @@ npm run typecheck    # kiểm tra kiểu, phải ra 0 lỗi
 - `dist/main.js`: giao diện đã build (React + shadcn/ui). **Đừng sửa tay**: mã nguồn ở `..\ui`, xem mục "Sửa giao diện"
 - `editor/main.ts`: chỉ một dòng import `dist/main.js`. Orca chỉ dựng trang editor quanh file `.ts`; trỏ thẳng `entry` vào file `.js` thì Orca hiện nó như văn bản
 - `src/worker.mjs`: chuyển lệnh giữa giao diện và Crystal
+- `src/host.mjs`: một tiến trình `rpt-host.exe`, dùng chung cho editor, sửa hàng loạt và MCP
+- `src/session.mjs`: mở report từ đường dẫn, sửa, kiểm tra và lưu an toàn (MCP, sửa hàng loạt)
+- `src/batch.mjs`, `src/batch-panel.mjs`: sửa nhiều file. `src/unsaved.mjs`: nhớ file nào đang có sửa chưa lưu trong editor
+- `mcp/`: MCP server
 - `src/backups.mjs`: sao lưu bản trước khi sửa vào `%LOCALAPPDATA%\OrcaCrystalReport\backups`
-- `host/RptHost.cs`: gọi Crystal SDK. `host/Data.cs`: lọc, sắp xếp, nhóm, tổng, parameter, schema, subreport. `host/Preview.cs`: xem trước với dữ liệu giả, chạy ở tiến trình riêng. Build lại: `powershell -File host\build.ps1`
+- `host/RptHost.cs`: gọi Crystal SDK. `host/Data.cs`: lọc, sắp xếp, nhóm, tổng, parameter, schema, subreport. `host/Running.cs`: running total. `host/Page.cs`: thiết lập trang. `host/Source.cs`: kết nối SQL/ODBC và xem trước với dữ liệu thật. `host/Preview.cs`: xem trước, chạy ở tiến trình riêng. Build lại (biên dịch mọi `host/*.cs`): `powershell -File host\build.ps1`
 - `test/corpus.mjs`: chạy thử trên bản copy của report thật:
   `node test/corpus.mjs ..\Report 200 0/4` (200 file, phần 1 trong 4 phần chạy song song)
 - `test/preview.mjs`: thử xem trước hàng loạt, cùng tham số như trên
 - `test/ui-basic.mjs`, `test/ui-batch12.mjs`, `test/ui-batch3.mjs`, `test/ui-batch4.mjs`, `test/ui-theme.mjs` (nút sáng/tối), `test/ui-panel.mjs` (hai cột bên): thử giao diện trong Edge headless, cách chạy xem `HANDOFF.md`
 - `test/batch3.mjs`: định dạng số/ngày, điều kiện, viền, section, đường kẻ/khung/ảnh, tạo/xóa công thức, cùng tham số như trên
 - `test/batch4.mjs`: lọc, sắp xếp, nhóm, tổng, parameter, schema, subreport, cùng tham số như trên
+- Các bộ còn lại (running total, trang, nguồn dữ liệu, sửa nhiều file, MCP…): xem bảng trong `HANDOFF.md`
+
+## Trang và chữ
+- **Thiết lập trang** (cột Thuộc tính khi chưa chọn gì): khổ A4, A5, A3, Letter hoặc tùy chỉnh (2–120 cm mỗi chiều); dọc/ngang; bốn lề theo mm hoặc cm. Đối tượng vượt chiều rộng in được thì được cảnh báo, không bị dời hay thu nhỏ.
+- **Xoay chữ** 0°, 90°, 270° cho text, field và tiêu đề cột, chọn nhiều được.
+
+## Xem trước
+- Mặc định in bằng **dữ liệu giả** (1–200 dòng), bỏ qua điều kiện lọc.
+- **File XML (thật)**: file do `DataSet.WriteXml` ghi ra, có hoặc không kèm schema. Bảng và cột khớp theo tên, gồm cả subreport. **Kết nối report (thật)**: khi mọi bảng là SQL/ODBC.
+- Với dữ liệu thật, điều kiện lọc, sắp xếp và công thức áp dụng nguyên như report; nút **Dữ liệu & tham số** nhập file, user/mật khẩu và giá trị parameter.
+- Mật khẩu chỉ nằm trong bộ nhớ; dữ liệu thật không bao giờ được ghi vào `.rpt`. PDF chỉ ghi ra đĩa khi bấm Lưu PDF.
+
+## Sửa nhiều file
+Nút **Sửa nhiều file** trên thanh công cụ: chọn thư mục (gồm thư mục con), mẫu tên và điều kiện (có chữ, dùng font, dùng field), rồi chọn thay đổi: tìm–thay chữ, đổi font/cỡ, tìm–thay trong công thức và điều kiện, đổi file schema, đặt thuộc tính theo tên đối tượng.
+- **Chạy thử** làm mọi bước trừ bước ghi và liệt kê từng file sẽ đổi gì.
+- **Áp dụng**: mỗi file được sao lưu trước; bản mới được mở lại để so rồi mới thay file cũ; file đã đổi sau khi chạy thử thì bỏ qua. **Khôi phục** cả lần sửa trả lại đúng từng byte.
+
+## MCP cho AI sửa report
+```
+claude mcp add --scope user crystal-reports -- node E:\Projects\Crystal-Report-Editor\plugin\mcp\server.mjs --root D:\BaoCao
+```
+Hoặc trong `.mcp.json`: `{ "mcpServers": { "crystal-reports": { "command": "node", "args": ["E:\\Projects\\Crystal-Report-Editor\\plugin\\mcp\\server.mjs", "--root", "D:\\BaoCao"] } } }`
+- Người dùng tự đăng ký; plugin không sửa cấu hình. Cần build host trước. Thư mục lớn chạy thử lâu: tăng `MCP_TOOL_TIMEOUT` (mili giây).
+- 13 công cụ: liệt kê, mở, đọc, tìm, sửa (một lần gọi là một bước hoàn tác), kiểm tra công thức, hoàn tác/làm lại, xem trước một trang, lưu, đóng, chạy thử/áp dụng/khôi phục hàng loạt. Sửa được cả thiết lập trang, xoay chữ và running total.
+- Chỉ đụng file trong các thư mục `--root`. Sửa nằm trong bộ nhớ tới khi lưu.
+- **Không có**: đổi kết nối database, xem trước bằng dữ liệu thật, tên server/DSN/chuỗi kết nối/database/user, tên máy in, đường dẫn đầy đủ của schema, giá trị mặc định của parameter. Op mang mật khẩu bị từ chối.
 
 ## Hai cột bên
 - Cột trái: Field, Đối tượng, Công thức. Cột phải: Thuộc tính, Dữ liệu (thêm Sao lưu khi bấm nút đồng hồ trên thanh công cụ).
@@ -50,10 +80,11 @@ npm run typecheck    # kiểm tra kiểu, phải ra 0 lỗi
 ## Tab Dữ liệu
 - **Điều kiện lọc**: lọc dòng và lọc nhóm, có kiểm tra cú pháp. Xem trước bỏ qua điều kiện lọc, vì dữ liệu giả không khớp.
 - **Sắp xếp**: thêm, bỏ, đổi chiều, đổi thứ tự.
+- **Running total**: tạo, sửa, xóa; Sum, Count, đếm không trùng, trung bình, lớn nhất, nhỏ nhất; tính mọi dòng, khi field đổi, khi đổi nhóm hoặc theo công thức; đặt lại tương tự. **Đặt lên trang** tạo ô chữ `{#tên}`; **Đặt dạng field** tạo công thức `rt_tên` trả về running total rồi đặt field của nó, để định dạng số/ngày được.
 - **Nhóm**: thêm, xóa, đổi field, đổi thứ tự lồng nhau, chiều sắp xếp; nhóm ngày theo tuần, tháng, quý, năm…
 - **Tổng cộng**: Sum, Count… ở cuối nhóm hoặc cuối báo cáo, đặt thẳng cột với field chi tiết.
 - **Parameter**: tạo, sửa lời nhắc, kiểu, danh sách chọn sẵn; xóa parameter không còn dùng.
-- **Nguồn dữ liệu**: xem bảng, đổi file schema XSD/XML cho mọi bảng (cũng là cách nhận cột mới).
+- **Nguồn dữ liệu**: xem bảng và kết nối; đổi file schema XSD/XML (cũng là cách nhận cột mới); chuyển sang hoặc đổi kết nối SQL/ODBC (DSN, chuỗi kết nối, OLE DB; đăng nhập Windows; cả nhóm hoặc một bảng). Plugin mở kết nối và so tên, kiểu cột trước khi đổi; thiếu thì từ chối kèm danh sách.
 - **Subreport**: mở từ danh sách, hoặc bấm đúp vào subreport trên trang; sửa như report thường.
 
 Đổi nhóm, tổng, parameter và schema mất khoảng một giây: host lưu thử rồi mở lại để chắc Crystal giữ được thay đổi, nếu không thì trả report về như cũ và báo lý do.
@@ -61,7 +92,8 @@ npm run typecheck    # kiểm tra kiểu, phải ra 0 lỗi
 ## Giới hạn do Crystal SDK
 - Không xóa được subreport (SDK bị sập); dùng Ẩn thay thế.
 - Field có công thức không biên dịch được trên máy này (thiếu field, thiếu UFL barcode) bị khóa, vì Crystal không lưu được thay đổi ở đó.
-- Running total, hình, subreport, cross-tab chỉ di chuyển trong section của nó.
+- Ô chữ running total, hình, subreport, cross-tab chỉ di chuyển trong section của nó.
+- Crystal không lưu được field object running total mới, nên "Đặt lên trang" là ô chữ (không định dạng số được); dùng "Đặt dạng field" khi cần định dạng. Không đổi tên được running total; xóa bị từ chối khi còn chỗ dùng, hoặc khi nhóm đang xóa được nó dùng.
 - SDK không trả dữ liệu ảnh nhúng: khi sửa chỉ thấy ô giữ chỗ, ảnh thật hiện ở Xem trước. Ảnh vừa chèn trong phiên thì hiện ngay.
 - Không đổi tên được công thức (SDK cấm). Tạo công thức mới rồi xóa công thức cũ.
 - Chỉ xóa được công thức không còn dùng ở đâu. Công thức đang lỗi cú pháp phải sửa trước khi xóa, vì Crystal xóa chúng không ổn định.
@@ -71,5 +103,9 @@ npm run typecheck    # kiểm tra kiểu, phải ra 0 lỗi
 - Không xóa được nhóm, đổi được schema… khi việc đó làm hỏng công thức (ví dụ `Sum({x}, {nhóm})`). Sửa công thức trước.
 - Không xóa được nhóm có subreport ở vùng đầu/cuối nhóm (SDK sập khi gỡ subreport).
 - Không đổi tên được parameter. Khoảng giá trị chọn sẵn, nhóm theo khoảng tự đặt: chỉ xem, sửa bằng Designer.
-- Đổi schema cần file có thật trên máy này và đủ các cột đang dùng. Kết nối SQL/ODBC chỉ xem được: mọi report đã khảo sát đều dùng dataset XML nên phần đó chưa có gì để thử.
+- Đổi schema cần file có thật trên máy này và đủ các cột đang dùng (chuyển từ SQL/ODBC về XML cần đủ mọi cột). Sửa hàng loạt và MCP không đổi schema của report đang dùng kết nối database.
+- Chưa thử với SQL Server thật: OLE DB và ODBC mới thử qua Access. Bảng là câu lệnh SQL hay stored procedure thì không đổi kết nối được. Chuỗi kết nối chứa UID/PWD bị từ chối vì được lưu trong report.
+- Thiết lập trang không đổi được trong subreport. Đổi khổ có sẵn hoặc hướng giấy làm Crystal bỏ máy in đã nhớ (hoàn tác lấy lại được). Khổ do driver máy in quy định có thể khác giữa các máy.
+- Một số tiêu đề cột cũ Crystal từ chối mọi thay đổi ("The report field type is not valid").
+- Sửa nhiều file: khoảng 0,3–1 giây mỗi file; tìm–thay không khớp chữ mã TCVN3/VNI; công thức vốn đã lỗi không sửa được; MCP chưa chép/dán giữa report.
 - Sắp xếp dòng theo chính field nhóm không hiện trong danh sách và được giữ nguyên: nó không có tác dụng, mà SDK sửa nhầm sang nhóm.
