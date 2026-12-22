@@ -34,6 +34,8 @@ export type Param = {
   /** Why it cannot be changed here. */
   fixed: string | null
 }
+export type Condition = { t: number; ds?: string; group?: number; formula?: string }
+export type Running = { name: string; ds: string; how: number; eval: Condition; reset: Condition }
 /** How a table is connected; no password ever comes back. `key` is shared by tables on one connection. */
 export type Conn = { type: 'xml' | 'dsn' | 'string' | 'oledb' | 'other'; provider: string; server: string; database: string; user: string; windows: boolean; key: string }
 export type Table = { name: string; alias: string; fields: number; kind: string; xml: boolean; at: string; conn: Conn }
@@ -45,7 +47,7 @@ export type PrintInfo = { params: PrintParam[]; connections: (Conn & { remembere
 export type ParamValue = { name: string; sub: string | null; values: ({ v: string } | { from: string; to: string })[] }
 export type RealRequest = { source: 'xml' | 'db'; file?: string; data?: string; params: ParamValue[]; logins?: { key: string; user: string; password: string }[] }
 export type Printed = { pages: number; replaced: string[]; notes?: string[] }
-export type Data = { filter: string; groupFilter: string; groups: Group[]; sorts: Sort[]; params: Param[]; tables: Table[]; subs: string[] }
+export type Data = { filter: string; groupFilter: string; groups: Group[]; sorts: Sort[]; params: Param[]; tables: Table[]; subs: string[]; running: Running[] }
 type Undoable = { canUndo: boolean; canRedo: boolean }
 export type Model = Undoable & {
   width: number; height: number; margins: number[]
