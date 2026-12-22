@@ -1,7 +1,8 @@
-import { copyFileSync, mkdtempSync, readdirSync, rmSync } from 'node:fs'
 // Blank lines in text objects, which once crashed Crystal while saving, on temporary copies.
-// node test/blank.mjs <folder> [count]   Prints counts only.
+// node test/blank.mjs <folder> [count]   Prints counts only. "The report field type is not valid"
+// is an old column heading that refuses every change.
 import { tmpdir } from 'node:os'
+import { copyFileSync, mkdtempSync, readdirSync, rmSync } from 'node:fs'
 import { Host } from '../src/host.mjs'
 import { join } from 'node:path'
 const [src, wanted = '50'] = process.argv.slice(2)
