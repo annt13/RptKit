@@ -154,7 +154,7 @@ function EditTools() {
       <Tool label="Chèn hình hoặc logo (PNG, JPG, BMP)" onClick={() => picker.current?.click()} disabled={off || readOnly}><ImagePlus /></Tool>
       <input ref={picker} type="file" accept=".png,.jpg,.jpeg,.bmp,.tif,.tiff" hidden
         onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ''; if (f) void core.addPicture(f) }} />
-      <div className="relative ml-auto w-48 min-w-9 shrink">
+      <div className="relative ml-auto max-w-48 min-w-9 flex-1 basis-9">
         <Search className="pointer-events-none absolute top-1/2 left-2 size-3.5 -translate-y-1/2 text-muted-foreground" />
         <Input ref={(el) => { core.refs.find = el }} type="search" disabled={off} aria-label="Tìm text, field" title="Tìm text, field (Ctrl+F)" placeholder="Tìm (Ctrl+F)" className="pl-7"
           onInput={core.resetFind}
@@ -170,7 +170,8 @@ function EditTools() {
 
 export function Toolbar() {
   return (
-    <header id="bar" className="flex h-10 shrink-0 items-center gap-0.5 border-b px-1.5">
+    // One row where it fits; in a narrow tab the tools go on to a second row rather than past the edge.
+    <header id="bar" className="flex min-h-10 shrink-0 flex-wrap items-center gap-0.5 border-b px-1.5 py-1">
       <PanelToggle side="left" />
       <Gap />
       {state.preview ? <PreviewTools /> : <EditTools />}
