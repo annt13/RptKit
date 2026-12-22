@@ -683,7 +683,7 @@ view.addEventListener('drop', (e) => {
   add(el.dataset.sec!, (e.clientX - r.left) * TWIP / state.zoom, (e.clientY - r.top) * TWIP / state.zoom, ds)
 })
 function add(sec: string, x: number, y: number, ds?: string) {
-  const height = Math.min(255, sectionOf(sec)!.h)
+  const height = Math.min(255, sectionOf(sec)!.h) || 255 // the host makes room in a flat section
   void edit([{
     op: 'add', sec, x: grid(Math.max(0, x), false), y: Math.max(0, Math.min(grid(y, false), sectionOf(sec)!.h - height)),
     w: 1800, h: height, ...(ds ? { ds } : { text: 'Văn bản' })

@@ -805,10 +805,23 @@ partial class Doc {
     o.Left = x; o.Top = y;
     touched.Objects.Add(name);
     added.Add(name);
-    if (ShowsRunning(o)) return PlaceRunning(o, section, name);
-    return new Step {
+    // A flat section gives a new object no height, and the report then fails to print. Lines print fine.
+    var room = FindSection(section).Height;
+    var flat = drawing == null && room == 0;
+    if (drawing == null && o.Height == 0) o.Height = flat ? 255 : Math.Min(255, room);
+    var step = ShowsRunning(o) ? PlaceRunning(o, section, name) : new Step {
       Do = () => AddTo(o, section),
       Undo = () => defs.ReportObjectController.Remove(Find(name))
+    };
+    return flat ? Opened(step, section, o.Top + o.Height, touched) : step;
+  }
+  /** Gives a flat section room around a step, and takes it back on undo. */
+  Step Opened(Step step, string section, int height, Touched touched) {
+    touched.Sections.Add(section);
+    Action<int> size = h => defs.ReportSectionController.SetProperty(FindSection(section), CrReportSectionPropertyEnum.crReportSectionPropertyHeight, h);
+    return new Step {
+      Do = () => { size(height); try { step.Do(); } catch { size(0); throw; } },
+      Undo = () => { step.Undo(); size(0); }
     };
   }
 

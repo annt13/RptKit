@@ -266,7 +266,7 @@ export class Report {
       return model
     })
   }
-  close() { void request('rpt.call', { cmd: 'close', args: {} }).catch(() => {}) }
+  close() { void request('rpt.call', { cmd: 'close', args: '{}' }).catch(() => {}) }
 
   private touch() {
     this.dirty = true
