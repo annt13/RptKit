@@ -1135,6 +1135,7 @@ static class TextRuns {
         p = old[Math.Min(i, Math.Max(old.Count - tail - 1, 0))].Clone(true);
         WriteLine(p, lines[i], o.FontColor);
       }
+      if (p.ParagraphElements.Count == 0) WriteLine(p, "", o.FontColor); // a line kept as it was, see WriteLine
       o.Paragraphs.Add(p);
     }
   }
@@ -1180,6 +1181,14 @@ static class TextRuns {
         : (ISCRParagraphTextElement)a.Source.Clone(true);
       e.Text = sb.ToString();
       clones.Add(e);
+    }
+    // SDK bug: Crystal crashes while saving a paragraph that has no element, so a blank line keeps an empty one.
+    if (clones.Count == 0) {
+      var blank = style == null
+        ? new ParagraphTextElementClass { Kind = CrParagraphElementKindEnum.crParagraphElementKindText, FontColor = p.FontColor ?? fallback }
+        : (ISCRParagraphTextElement)style.Source.Clone(true);
+      blank.Text = "";
+      clones.Add(blank);
     }
     p.ParagraphElements.RemoveAll();
     foreach (var e in clones) p.ParagraphElements.Add(e);
