@@ -105,6 +105,9 @@
   .grip { position: absolute; left: 0; right: 0; bottom: -4px; height: 7px; cursor: ns-resize; z-index: 5; }
   .grip:hover { background: #3b82f655; }
   .o { position: absolute; overflow: hidden; white-space: pre-wrap; overflow-wrap: anywhere; line-height: 1.15; outline: 1px dotted #b8c0cc; z-index: 2; cursor: move; }
+  /* Rotated text: 270 degrees reads top to bottom, 90 ('up') bottom to top. */
+  .o .turn { position: absolute; inset: 0; writing-mode: vertical-rl; }
+  .o .turn.up { transform: rotate(180deg); }
   .o.k3, .o.k4 { z-index: 1; outline: 0; overflow: visible; }
   .o.k1 { color: #000; }
   .o.ph { background: #eef2f7; color: #556; font: 11px sans-serif; display: grid; place-items: center; text-align: center; }

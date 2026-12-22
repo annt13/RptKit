@@ -200,7 +200,7 @@ partial class Doc {
     if (scope != null) foreach (var o in AllObjects()) width = Math.Max(width, o.Left + o.Width);
     return new Dict {
       { "scope", scope }, { "data", DataInfo() },
-      { "width", width }, { "height", height },
+      { "width", width }, { "height", height }, { "page", PageInfo() },
       { "margins", new[] { m.leftMargin, m.topMargin, m.rightMargin, m.bottomMargin } },
       { "sections", sections }, { "objects", objects }, { "formulas", formulas }, { "fields", Fields() },
       { "canUndo", undo.Count > 0 }, { "canRedo", redo.Count > 0 }
@@ -459,8 +459,10 @@ partial class Doc {
     } catch {
       // All or nothing: a half-applied batch would leave the editor and the report apart.
       for (var i = batch.Steps.Count - 1; i >= 0; i--) batch.Steps[i].Undo();
+      Settle();
       throw;
     }
+    Settle();
     undo.Push(batch);
     redo.Clear();
     var patch = Patch(batch.Touched);
@@ -474,6 +476,7 @@ partial class Doc {
     var b = undo.Pop();
     Follow(b);
     for (var i = b.Steps.Count - 1; i >= 0; i--) b.Steps[i].Undo();
+    Settle();
     redo.Push(b);
     return Patch(b.Touched);
   }
@@ -484,6 +487,7 @@ partial class Doc {
     var b = redo.Pop();
     Follow(b);
     foreach (var s in b.Steps) s.Do();
+    Settle();
     undo.Push(b);
     return Patch(b.Touched);
   }
@@ -538,9 +542,10 @@ partial class Doc {
         foreach (var key in new[] { "csup", "ccolor" })
           if (props.ContainsKey(key)) RequireCondition((string)props[key], key == "csup" ? "Điều kiện ẩn" : "Màu theo điều kiện", before as RasFieldObject);
         Apply(after, props);
+        var turns = props.ContainsKey("rot") && before is RasFieldObject; // see Settle
         return new Step {
-          Do = () => defs.ReportObjectController.Modify(Find(name), after.Clone(true)),
-          Undo = () => defs.ReportObjectController.Modify(Find(name), before.Clone(true))
+          Do = () => { defs.ReportObjectController.Modify(Find(name), after.Clone(true)); unsettled |= turns; },
+          Undo = () => { defs.ReportObjectController.Modify(Find(name), before.Clone(true)); unsettled |= turns; }
         };
       }
       case "delete": {
@@ -1001,6 +1006,13 @@ partial class Doc {
         case "thick": drawing.LineThickness = Convert.ToInt32(v); break;
         case "style": drawing.LineStyle = (CrLineStyleEnum)Convert.ToInt32(v); break;
         case "sup": o.Format.EnableSuppress = (bool)v; break;
+        case "rot": {
+          if (text == null && field == null) throw new Exception("Chỉ text và field mới xoay được.");
+          var angle = Convert.ToInt32(v); // Crystal's own numbers: 0, 1 = 90 degrees, 2 = 270 degrees
+          if (angle < 0 || angle > 2) throw new Exception("Chỉ xoay được 0°, 90° hoặc 270°.");
+          o.Format.TextRotationAngle = (CrTextRotationAngleEnum)angle;
+          break;
+        }
         case "grow": o.Format.EnableCanGrow = (bool)v; break;
         case "bg": o.Border.BackgroundColor = Color((string)v); break;
         case "bc": o.Border.BorderColor = Color((string)v) == 0xFFFFFFFF ? 0 : Color((string)v); break;

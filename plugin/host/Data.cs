@@ -143,7 +143,7 @@ partial class Doc {
 
   /// Makes a change, saves it and reads it back before calling it done. The SDK often accepts a change
   /// and only fails, or quietly drops something, when saving. Undo returns to the copy saved before.
-  Step Structural(Touched touched, bool keepObjects, Action change) {
+  Step Structural(Touched touched, bool keepObjects, Action change, Action verify = null) {
     touched.Full = true;
     string snapshot = null;
     return new Step {
@@ -157,6 +157,7 @@ partial class Doc {
           change();
           report.SaveAs(trial);
           Load(trial);
+          if (verify != null) verify();
           var worse = BadFormulas().Except(bad).ToList();
           if (worse.Count > 0) throw new Exception("Công thức sẽ bị hỏng: " + Some(worse.Select(n => "@" + n)) + ". Hãy sửa công thức trước.");
           if (keepObjects) {
@@ -241,6 +242,7 @@ partial class Doc {
       case "paramAdd": case "paramEdit": return PlanParameter(op, touched);
       case "paramDelete": return PlanParameterDelete(op, touched);
       case "schema": return PlanSchema(op, touched);
+      case "page": return PlanPage(op, touched);
     }
     throw new Exception("Unknown edit: " + op["op"]);
   }
