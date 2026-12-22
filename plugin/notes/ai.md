@@ -70,7 +70,7 @@ Chạy trong `plugin/`, chỉ trên bản copy trong thư mục tạm.
 
 ### Kết quả (22/12/2026, bản cuối)
 - `mcp.mjs`: 79/79.
-- `batch-files.mjs` 96 bản copy (2 phần): 36/36 + 36/36. Chạy thử: 91 file sẽ sửa, 1 file lỗi (đúng ra mỗi phần còn 1 file hỏng cố ý, 2 file bị bỏ qua cố ý); áp dụng 89 xong, 2 bỏ qua (cố ý đổi trên đĩa); mở lại so sánh 89/89 đúng.
+- `batch-files.mjs` 96 bản copy (2 phần): 36/36 + 36/36. Chạy thử: 91 file sẽ sửa, 1 file Crystal không lưu được sau khi sửa (không ghi); mỗi phần thêm 1 file hỏng và 2 file bị bỏ qua do test cố ý tạo. Áp dụng: 89 xong, 2 bỏ qua vì test cố ý đổi trên đĩa; mở lại so sánh 89/89 đúng.
 - `ui-files.mjs`: 30/30.
 - Hồi quy: `corpus.mjs` 100/100; `batch3.mjs` 90/90; `batch4.mjs` 90/90; `ui-basic` 13/13, `ui-batch12` 16/16, `ui-batch3` 27/27, `ui-batch4` 28/28, `ui-panel` 34/34, `ui-theme` 14/14; `npm run typecheck` 0 lỗi.
 - `corpus`, `batch3`, `batch4` chạy trước khi dời file `backups.unsaved.json` và chỉnh thanh công cụ (không đụng host).
