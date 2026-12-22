@@ -30,6 +30,21 @@ export const tidy = (message) => String(message)
   .replace(/[A-Za-z]:\\[^\r\n:]*orca-rpt[^\r\n:]*/g, 'report')
   .trim()
 
+/**
+ * Takes server, database and user names out of a message: Crystal and the drivers may quote them,
+ * and what an AI client reads leaves this machine.
+ */
+export function hideSources(message, secrets = []) {
+  let out = String(message).replace(/\b(DSN|DBQ|Server|Data Source|Initial Catalog|Database|UID|User ID|PWD|Password)\s*=\s*(\{[^}]*\}|[^;'"\r\n]*)/gi, '$1=***')
+  for (const s of [...secrets].sort((a, b) => b.length - a.length)) out = out.replaceAll(s, '***')
+  return out
+}
+
+/** What names a model's database connections. */
+export function sourceNames(model) {
+  return (model?.data?.tables ?? []).filter((t) => !t.xml).flatMap((t) => [t.conn?.server, t.conn?.database, t.conn?.user]).filter((s) => s && s.length >= 3)
+}
+
 export async function ask(host, cmd, args, timeoutMs = TIMEOUT) {
   const answer = await host.send(() => {}, cmd, args, timeoutMs)
   if (answer.crashed || answer.gone) throw Object.assign(new Error(answer.crashed ? tidy(answer.error) : 'Report không còn mở trong Crystal.'), { lost: true })
@@ -87,7 +102,7 @@ function differences(live, saved) {
       }
     }
   }
-  for (const key of ['fields', 'width', 'height', 'margins']) if (JSON.stringify(live[key]) !== JSON.stringify(saved[key])) out.push(key)
+  for (const key of ['fields', 'width', 'height', 'margins', 'page']) if (JSON.stringify(live[key]) !== JSON.stringify(saved[key])) out.push(key)
   for (const key of new Set([...Object.keys(live.data), ...Object.keys(saved.data)])) if (JSON.stringify(live.data[key]) !== JSON.stringify(saved.data[key])) out.push(`data:${key}`)
   return out
 }
@@ -95,6 +110,7 @@ function differences(live, saved) {
 export class Session {
   revision = 0
   scopes = new Set([''])
+  secrets = new Set() // connection names seen in this report, to keep out of messages
 
   static async open(path, { host, workspace, backups }) {
     const session = new Session()
@@ -111,7 +127,10 @@ export class Session {
     const path = this.workspace.temp()
     await writeFile(path, bytes)
     try {
-      return await ask(this.host, 'open', { doc, path })
+      return this.note(await ask(this.host, 'open', { doc, path }))
+    } catch (e) {
+      e.message = hideSources(e.message, this.secrets)
+      throw e
     } finally {
       await rm(path, { force: true }).catch(() => {})
     }
@@ -123,16 +142,31 @@ export class Session {
       return await ask(this.host, cmd, { ...args, doc: this.id })
     } catch (e) {
       if (e.lost) throw new Error(this.lose(e.message))
-      throw e
+      await this.learnSources()
+      throw new Error(hideSources(e.message, this.secrets))
     }
+  }
+  note(model) {
+    for (const s of sourceNames(model)) this.secrets.add(s)
+    return model
+  }
+  /** Subreports have connections of their own, which nothing may have asked for yet. */
+  async learnSources() {
+    if (this.learnt) return
+    this.learnt = true
+    try {
+      const main = this.note(await ask(this.host, 'model', { doc: this.id, scope: null }))
+      for (const scope of main.data.subs) this.note(await ask(this.host, 'model', { doc: this.id, scope }))
+    } catch { /* the host has dropped the report: what is known has to do */ }
   }
   lose(why) {
     return (this.dead = `${why} Các sửa chưa lưu của report này đã mất; file trên đĩa không đổi. Hãy đóng rồi mở lại.`)
   }
 
-  model(scope = '') { return this.call('model', { scope: scope || null }) }
+  async model(scope = '') { return this.note(await this.call('model', { scope: scope || null })) }
   async edit(ops, scope = '') {
     const patch = await this.call('edit', { ops, scope: scope || null })
+    this.note(patch.model ?? patch)
     this.scopes.add(scope)
     this.revision++
     return patch

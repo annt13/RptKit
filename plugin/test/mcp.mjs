@@ -6,6 +6,9 @@ import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdir
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { createInterface } from 'node:readline'
+import { Host } from '../src/host.mjs'
+import { ask, hideSources } from '../src/session.mjs'
+import { ACCESS, accessMaker, tablesOf } from './data.mjs'
 
 const source = process.argv[2]
 const base = mkdtempSync(join(tmpdir(), 'rptmcp-'))
@@ -66,7 +69,7 @@ try {
   check('modern tools/list', modern.result.resultType === 'complete' && modern.result.cacheScope && modern.result.tools.length === 13, modern.result?.tools?.length)
   check('every tool has an object schema and a description', modern.result.tools.every((t) => t.inputSchema.type === 'object' && t.description.length > 20))
   const listed = JSON.stringify(modern.result.tools)
-  check('tool list is moderate', listed.length < 24_000, listed.length)
+  check('tool list is moderate', listed.length < 28_000, listed.length)
   check('report text is called untrusted', /untrusted data/.test(listed))
   check('unsupported modern version', (await c.request('tools/list', { _meta: { ...meta, 'io.modelcontextprotocol/protocolVersion': '1900-01-01' } })).error?.code === -32022)
   check('missing capabilities', (await c.request('tools/list', { _meta: { 'io.modelcontextprotocol/protocolVersion': '2026-07-28' } })).error?.code === -32602)
@@ -207,6 +210,90 @@ try {
   c.server.stdout.on('data', (d) => { if (String(d).includes('"slow"')) answered = true })
   check('the server answers after a cancel', (await c.tool('list_reports', {})).total >= 1)
   check('a cancelled request gets no answer', !answered)
+
+  // ---- page setup, rotation and running totals ----
+  {
+    copyFileSync(join(source, chosen), join(root, 'p.rpt'))
+    const o = await c.tool('open_report', { path: 'p.rpt' })
+    const get = (part, extra) => c.tool('get_report', { report: o.report, part, ...extra })
+    const fields = (await get('fields', { limit: 200 })).items.filter((x) => !/^\{[?@#]/.test(x.ds))
+    const turned = (await get('objects', { limit: 200 })).items.find((x) => x.text && !x.locked && !x.text.includes('…'))
+    const before = (await get('summary')).page
+    const orient = before.orient === 1 ? 2 : 1
+    const done = await c.tool('edit_report', { report: o.report, ops: [{ op: 'page', paper: 'A4', orient }] })
+    check('page setup', done.ok === true && (await get('summary')).page.orient === orient, done.error)
+    check('rotation', (await c.tool('edit_report', { report: o.report, ops: [{ op: 'set', name: turned.name, props: { rot: 2 } }] })).ok === true)
+    const total = await c.tool('edit_report', { report: o.report, ops: [{ op: 'runningAdd', name: 'mcp_rt', ds: fields[0].ds, how: 6 }] })
+    check('running total', total.ok === true && (await get('data')).running.some((r) => r.name === 'mcp_rt'), total.error)
+    const changed = await c.tool('edit_report', { report: o.report, ops: [{ op: 'runningEdit', name: 'mcp_rt', how: 9 }] })
+    check('running total changed', changed.ok === true && (await get('data')).running.find((r) => r.name === 'mcp_rt').how === 9, changed.error)
+    check('bad rotation is refused', /must be one of/.test((await c.tool('edit_report', { report: o.report, ops: [{ op: 'set', name: turned.name, props: { rot: 45 } }] })).error ?? ''))
+    const saved = await c.tool('save_report', { report: o.report })
+    check('save verifies page, rotation and running total', saved.saved === true, saved.error)
+    await c.tool('close_report', { report: o.report })
+    const again = await c.tool('open_report', { path: 'p.rpt' })
+    const read = (part, extra) => c.tool('get_report', { report: again.report, part, ...extra })
+    check('they are there after reopening', (await read('summary')).page.orient === orient && (await read('objects', { name: turned.name })).rot === 2
+      && (await read('data')).running.find((r) => r.name === 'mcp_rt')?.how === 9)
+    const gone = await c.tool('edit_report', { report: again.report, ops: [{ op: 'runningDelete', name: 'mcp_rt' }] })
+    check('running total deleted', gone.ok === true && !(await read('data')).running.some((r) => r.name === 'mcp_rt'), gone.error)
+    await c.tool('close_report', { report: again.report, discard: true })
+  }
+
+  // ---- a report on a database connection: nothing about the connection may get out ----
+  {
+    const secretDir = join(base, 'SECRETSRV_q7x'), db = join(secretDir, 'SECRETDB_q7x.accdb')
+    mkdirSync(secretDir)
+    mkdirSync(join(root, 'sql'))
+    const file = join(root, 'sql', 's.rpt'), work = join(base, 'work.rpt')
+    const host = new Host(), access = accessMaker()
+    let made = false
+    for (const f of sample) {
+      copyFileSync(join(source, f), work)
+      try {
+        const m = await ask(host, 'open', { doc: 'a', path: work })
+        const tables = tablesOf(m)
+        if (m.data.subs.length || tables.length !== 1 || !tables[0].columns.length) continue
+        rmSync(db, { force: true })
+        await access.make(db, tables)
+        await ask(host, 'edit', { doc: 'a', scope: null, ops: [{ op: 'connect', key: m.data.tables[0].conn.key, type: 'string', server: ACCESS + db, user: '', password: '', subs: true }] })
+        await ask(host, 'save', { doc: 'a', path: file })
+        const now = await ask(host, 'open', { doc: 'b', path: file })
+        made = JSON.stringify(now.data.tables).includes('q7x')
+        if (made) break
+      } catch { /* this report does not take the connection: try the next */ }
+    }
+    access.stop()
+    await host.stop()
+    check('made a report on an ODBC connection', made)
+    const heard = []
+    const tool = async (name, args) => {
+      const out = await c.tool(name, args)
+      heard.push(JSON.stringify({ ...out, image: undefined }))
+      return out
+    }
+    const o = await tool('open_report', { path: 'sql/s.rpt' })
+    for (const part of ['summary', 'sections', 'objects', 'formulas', 'fields', 'data']) await tool('get_report', { report: o.report, part, limit: 200 })
+    for (const query of ['q7x', 'Access', 'a']) await tool('find_in_report', { report: o.report, query })
+    const data = await tool('get_report', { report: o.report, part: 'data' })
+    check('a database table is only named as one', data.tables.every((t) => t.source === 'database connection (hidden)' && !t.conn && !t.at), JSON.stringify(data.tables))
+    check('connect is not an op', /unknown op/.test((await tool('edit_report', { report: o.report, ops: [{ op: 'connect', key: 'x' }] })).error ?? ''))
+    writeFileSync(join(root, 'sql', 'x.xsd'), '<x/>')
+    check('schema cannot replace a connection', /editor/.test((await tool('edit_report', { report: o.report, ops: [{ op: 'schema', path: 'sql/x.xsd' }] })).error ?? ''))
+    check('no real-data preview', /not a known/.test((await tool('preview_page', { report: o.report, source: 'db' })).error ?? ''))
+    check('preview with made-up data works', !!(await tool('preview_page', { report: o.report })).image)
+    for (const ops of [[{ op: 'delete', name: 'Nope99' }], [{ op: 'formulaAdd', name: 'bad', text: '1 +' }], [{ op: 'filter', text: '{Nope.x} = 1' }]])
+      await tool('edit_report', { report: o.report, ops })
+    await tool('edit_report', { report: o.report, ops: [{ op: 'formulaAdd', name: 'mcp_sql', text: '1' }] })
+    check('a database report saves', (await tool('save_report', { report: o.report })).saved === true)
+    await tool('close_report', { report: o.report })
+    const bytes = readFileSync(file)
+    const plan = await tool('batch_preview', { folder: 'sql', changes: [{ type: 'schema', path: 'sql/x.xsd' }] })
+    check('batch leaves a connection alone', plan.willChange === 0 && plan.counts.error === 1 && Buffer.compare(bytes, readFileSync(file)) === 0, JSON.stringify(plan))
+    check('no answer names the server or database', !heard.join().includes('q7x'), heard.find((t) => t.includes('q7x')))
+    const quoted = hideSources("ODBC: DSN=abc;UID=sa; cannot open C:\\SECRETSRV_q7x\\y on host SECRETSRV_q7x", ['SECRETSRV_q7x'])
+    check('a driver message loses names', !/q7x|abc|=sa/.test(quoted), quoted)
+  }
 
   check('stdout holds only protocol messages', c.stray.length === 0, c.stray[0])
   const running = hostsOf(c.server.pid)

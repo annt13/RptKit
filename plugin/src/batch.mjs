@@ -183,6 +183,8 @@ async function applyChange(session, change, scope, model, log) {
     for (const s of [...model.sections]) if (s.csup) await each(s.csup, `Điều kiện ẩn section ${where(s.name)}`, (csup) => ({ op: 'section', name: s.name, csup }))
   } else if (change.type === 'schema') {
     const tables = model.data.tables
+    // The host would swap a database connection for the file; only the editor's Data tab may do that.
+    if (tables.some((t) => !t.xml)) throw new Error(`${scope ? `Subreport ${scope}: ` : ''}Report có bảng không phải kiểu dataset (XML). Hãy đổi kết nối trong editor.`)
     if (!tables.length || tables.every((t) => t.at.toLowerCase() === change.path.toLowerCase())) return
     try {
       await session.edit([{ op: 'schema', path: change.path }], scope).then((p) => Object.assign(model, p.model))

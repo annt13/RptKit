@@ -1,10 +1,11 @@
 // The tools of the MCP server. Report text reaches the client as data; database passwords and real
 // records never do: previews use made-up rows, and connection details and parameter values are held back.
+// Connections are changed, and real data previewed, in the editor only.
 import { readFile, rm, writeFile } from 'node:fs/promises'
 import { basename, extname } from 'node:path'
 import { defaultBackupRoot, createBackups } from '../src/backups.mjs'
 import { createBatch, listFiles } from '../src/batch.mjs'
-import { Session, ask, createWorkspace } from '../src/session.mjs'
+import { Session, ask, createWorkspace, hideSources } from '../src/session.mjs'
 import { createUnsaved } from '../src/unsaved.mjs'
 import { OPS, findSecret, opSchema } from './ops.mjs'
 
@@ -52,8 +53,9 @@ function safeData(data) {
     ...data,
     // Default values of parameters may be real names or codes.
     params: data.params.map(({ values, ...p }) => ({ ...p, defaultValueCount: values.length })),
-    // Server and database names stay here; of a schema file only its name is given.
-    tables: data.tables.map(({ at, xml, ...t }) => ({ ...t, source: xml ? { xmlDataset: basename(at) } : 'database connection (hidden)' }))
+    // Server, DSN, connection string and user stay here; of a schema file only its name is given.
+    // Listed one by one, so that a property added to the model later does not leave with it.
+    tables: data.tables.map(({ name, alias, fields, kind, xml, at }) => ({ name, alias, fields, kind, source: xml ? { xmlDataset: basename(at) } : 'database connection (hidden)' }))
   }
 }
 const SECTION_KINDS = { 1: 'report header', 2: 'page header', 3: 'group header', 4: 'details', 5: 'group footer', 7: 'page footer', 8: 'report footer' }
@@ -61,10 +63,14 @@ function summary(model) {
   const count = new Map()
   for (const o of model.objects) count.set(o.sec, (count.get(o.sec) ?? 0) + 1)
   return {
-    page: { width: model.width, height: model.height, margins: model.margins, unit: 'twips (567 = 1 cm)' },
+    // The printer's name is left out: a network printer carries a server's name.
+    page: {
+      width: model.width, height: model.height, margins: model.margins, unit: 'twips (567 = 1 cm)',
+      ...(model.page && { paper: model.page.paper || model.page.label, orient: model.page.orient, paperWidth: model.page.w, paperHeight: model.page.h })
+    },
     sections: model.sections.map((s) => ({ name: s.name, kind: SECTION_KINDS[s.kind] ?? s.kind, height: s.h, objects: count.get(s.name) ?? 0, ...(s.sup && { hidden: true }) })),
     objects: model.objects.length, formulas: model.formulas.length, fields: model.fields.length,
-    groups: model.data.groups.map((g) => g.ds), sorts: model.data.sorts.length, parameters: model.data.params.length,
+    groups: model.data.groups.map((g) => g.ds), sorts: model.data.sorts.length, parameters: model.data.params.length, runningTotals: model.data.running.map((r) => r.name),
     recordFilter: !!model.data.filter, groupFilter: !!model.data.groupFilter, subreports: model.data.subs
   }
 }
@@ -224,6 +230,9 @@ export async function createTools(roots, log) {
         const r = get(report)
         if (findSecret(ops)) throw new Error('Không nhận mật khẩu hay chuỗi kết nối qua MCP. Hãy đổi kết nối trực tiếp trong editor hoặc Crystal Designer.')
         for (const op of ops) if (op.op === 'schema') op.path = await schemaPath(op.path)
+        // On a database report the host's schema op replaces the connection, which is done in the editor only.
+        if (ops.some((op) => op.op === 'schema') && !(await r.session.model(sub)).data.tables.every((t) => t.xml))
+          throw new Error('Report đang dùng kết nối database. Đổi kết nối phải làm trong editor, không làm qua MCP.')
         const patch = await r.session.edit(ops, sub)
         note(r, patch)
         r.dirty = true
@@ -278,7 +287,8 @@ export async function createTools(roots, log) {
           }
         } catch (e) {
           if (e.lost) printed = ''
-          throw new Error(`Không tạo được bản xem trước: ${e.message}`)
+          await session.learnSources()
+          throw new Error(`Không tạo được bản xem trước: ${hideSources(e.message, session.secrets)}`)
         } finally {
           for (const f of temp) await rm(f, { force: true }).catch(() => {})
         }

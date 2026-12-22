@@ -19,10 +19,18 @@ const props = object({
   border: { type: 'array', items: { type: 'integer' }, description: 'left, top, right, bottom: 0 none, 1 solid, 2 double, 3 dashed, 4 dotted' },
   csup: str('Crystal formula: hide when true, "" removes'), ccolor: str('Crystal formula giving the font colour (fields only)'), fmt: format,
   text: str('text objects: one line per paragraph, embedded fields as {table.field}'), al: int('1 left, 2 centre, 3 right, 4 justified'),
-  color: str('#rrggbb'), font: str(), size: { type: 'number' }, b: bool(), i: bool(), u: bool()
+  rot: oneOf([0, 1, 2], 'rotate text or field: 0 none, 1 = 90 degrees, 2 = 270 degrees'), color: str('#rrggbb'), font: str(), size: { type: 'number' }, b: bool(), i: bool(), u: bool()
 })
 
 const name = str('object, section, formula or parameter name, as listed by get_report')
+const condition = object({
+  t: oneOf([0, 1, 2, 3], '0 every record (eval) / never (reset), 1 when a field changes, 2 when a group changes, 3 when a formula is true'),
+  ds: str('t=1: the field'), group: int('t=2: group index, 0 is the outermost'), formula: str('t=3: Crystal formula giving true or false')
+}, ['t'])
+const running = {
+  name: str('running total name (letters, digits, _); no # or braces'), ds: str('field or formula to count'),
+  how: oneOf([0, 1, 4, 5, 6, 9], '0 sum, 1 average, 4 max, 5 min, 6 count, 9 distinct count'), eval: condition, reset: condition
+}
 const sec = str('section name')
 const ds = str('field in formula form, e.g. {Table.Field}, {@Formula}, {?Parameter}')
 
@@ -50,6 +58,10 @@ export const OPS = {
   paramAdd: ['Create a parameter.', { name, vt: oneOf([6, 7, 8, 9, 10, 11, 15], '6 number, 7 currency, 8 boolean, 9 date, 10 time, 11 string, 15 datetime'), prompt: str(), multi: bool(), custom: bool(), optional: bool(), range: oneOf([0, 1, 2], '0 range, 1 discrete, 2 both'), values: { type: 'array', items: object({ v: str(), d: str() }, ['v']) } }, ['name']],
   paramEdit: ['Change a parameter; leave out `values` to keep the existing default values.', { name, vt: oneOf([6, 7, 8, 9, 10, 11, 15]), prompt: str(), multi: bool(), custom: bool(), optional: bool(), range: oneOf([0, 1, 2]), values: { type: 'array', items: object({ v: str(), d: str() }, ['v']) } }, ['name']],
   paramDelete: ['Delete an unused parameter.', { name }, ['name']],
+  runningAdd: ['Create a running total (default: sum of every record, never reset). Place it with add ds "{#name}".', running, ['name', 'ds']],
+  runningEdit: ['Change a running total; what is left out stays.', running, ['name']],
+  runningDelete: ['Delete an unused running total.', { name: running.name }, ['name']],
+  page: ['Page setup of the main report. Objects are not moved or resized.', { paper: { type: 'string', enum: ['A4', 'A5', 'A3', 'Letter', 'custom'] }, w: int('custom paper width, twips'), h: int('custom paper height, twips'), orient: oneOf([1, 2], '1 portrait, 2 landscape'), margins: { type: 'array', items: { type: 'integer' }, description: 'left, top, right, bottom in twips' } }, []],
   schema: ['Point every table at another XSD or XML file (dataset reports only).', { path: str('path of the .xsd/.xml inside an allowed folder') }, ['path']]
 }
 
