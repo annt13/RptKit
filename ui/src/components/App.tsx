@@ -6,6 +6,7 @@ import { Btn, useEditor } from '@/components/common'
 import { Toolbar, Toast } from '@/components/Toolbar'
 import { StatusBar } from '@/components/StatusBar'
 import { DetailPanel, ListPanel } from '@/components/Side'
+import { BatchDialog } from '@/components/Batch'
 import { TooltipProvider } from '@/components/ui/tooltip'
 import { cn } from '@/lib/utils'
 
@@ -55,6 +56,7 @@ export function App() {
         </div>
         <StatusBar />
       </div>
+      <BatchDialog />
       <Toast />
       <datalist id="fonts">{FONTS.map((f) => <option key={f} value={f} />)}</datalist>
     </TooltipProvider>

@@ -1,0 +1,430 @@
+// The same changes over many report files: dry run, apply with backups, and restore of a whole batch.
+// Every file goes through Session, so it is either replaced by a verified copy or not touched.
+import { randomUUID } from 'node:crypto'
+import { mkdir, readFile, readdir, writeFile, rename } from 'node:fs/promises'
+import { join, relative } from 'node:path'
+import { createBackups, defaultBackupRoot, hashOf } from './backups.mjs'
+import { Session, createWorkspace, isReadOnly, replaceFile } from './session.mjs'
+import { createUnsaved } from './unsaved.mjs'
+
+const MAX_FILES = 10_000
+const SHOWN = 40 // change lines kept per file
+const RECYCLE = 60 // files a host handles before it is replaced, to keep its memory small
+
+// ---- choosing files ----
+
+const wildcard = (pattern) => new RegExp(`^${pattern.replace(/[.+^${}()|[\]\\]/g, '\\$&').replace(/\*/g, '.*').replace(/\?/g, '.')}$`, 'i')
+
+/** Report files under `folder`. Links and junctions are not followed. */
+export async function listFiles(folder, { pattern = '*.rpt', recursive = true } = {}) {
+  const match = wildcard((pattern || '*.rpt').normalize('NFC'))
+  const out = []
+  async function walk(dir, top) {
+    let entries
+    try { entries = await readdir(dir, { withFileTypes: true }) } catch (e) {
+      if (top) throw new Error(e.code === 'ENOENT' ? 'Không tìm thấy thư mục này.' : `Không đọc được thư mục: ${e.code ?? e.message}`)
+      return
+    }
+    for (const e of entries.sort((a, b) => a.name.localeCompare(b.name))) {
+      if (out.length > MAX_FILES) return
+      const path = join(dir, e.name)
+      if (e.isDirectory()) { if (recursive) await walk(path, false) }
+      else if (e.isFile() && /\.rpt$/i.test(e.name) && match.test(e.name.normalize('NFC'))) out.push(path)
+    }
+  }
+  await walk(folder, true)
+  if (out.length > MAX_FILES) throw new Error(`Thư mục có hơn ${MAX_FILES} report. Hãy chọn thư mục nhỏ hơn hoặc lọc theo tên.`)
+  return out
+}
+
+// ---- what to change ----
+
+const string = (v, what) => {
+  if (typeof v !== 'string' || v === '') throw new Error(`Thiếu ${what}.`)
+  return v
+}
+const PROPS = { sup: 'boolean', grow: 'boolean', b: 'boolean', i: 'boolean', u: 'boolean', color: 'string', bg: 'string', bc: 'string', font: 'string', csup: 'string', size: 'number', al: 'number', x: 'number', y: 'number', w: 'number', h: 'number', fmt: 'object' }
+const PROP_NAMES = { sup: 'ẩn', grow: 'tự giãn', b: 'đậm', i: 'nghiêng', u: 'gạch chân', color: 'màu chữ', bg: 'màu nền', bc: 'màu viền', font: 'font', csup: 'điều kiện ẩn', size: 'cỡ chữ', al: 'căn lề', x: 'trái', y: 'trên', w: 'rộng', h: 'cao', fmt: 'định dạng' }
+/** A value as a person reads it. */
+const shown = (key, v) => (typeof v === 'boolean' ? (v ? 'bật' : 'tắt') : key === 'al' ? ['theo kiểu dữ liệu', 'trái', 'giữa', 'phải', 'đều'][v] ?? v : typeof v === 'string' ? `"${short(v)}"` : short(JSON.stringify(v)))
+
+/** Refuses a list of changes that cannot mean anything, before any file is opened. */
+export function validate(changes, condition = {}) {
+  if (!Array.isArray(changes) || !changes.length) throw new Error('Chưa chọn thay đổi nào.')
+  for (const c of changes) {
+    switch (c?.type) {
+      case 'replaceText': case 'replaceFormula':
+        string(c.find, 'chữ cần tìm')
+        if (typeof c.replace !== 'string') throw new Error('Thiếu chữ thay thế.')
+        if (c.type === 'replaceText' && /[{}\r\n]/.test(c.find + c.replace)) throw new Error('Tìm và thay trong text không dùng được dấu { } hoặc xuống dòng: field nhúng được giữ nguyên.')
+        break
+      case 'font':
+        if (!c.name && c.size === undefined) throw new Error('Hãy nhập font hoặc cỡ chữ mới.')
+        if (c.size !== undefined && !(c.size >= 1 && c.size <= 200)) throw new Error('Cỡ chữ phải từ 1 đến 200.')
+        break
+      case 'schema':
+        if (!/\.(xsd|xml)$/i.test(string(c.path, 'đường dẫn file schema'))) throw new Error('File schema phải là .xsd hoặc .xml.')
+        break
+      case 'props': {
+        string(c.match, 'tên đối tượng (dùng được * và ?)')
+        const set = Object.entries(c.set ?? {})
+        if (!set.length) throw new Error('Chưa chọn thuộc tính cần đặt.')
+        for (const [key, value] of set) {
+          if (!Object.hasOwn(PROPS, key)) throw new Error(`Không đặt hàng loạt được thuộc tính "${key}".`)
+          if (typeof value !== PROPS[key]) throw new Error(`Giá trị của "${key}" sai kiểu.`)
+        }
+        break
+      }
+      default: throw new Error(`Không biết loại thay đổi "${c?.type}".`)
+    }
+  }
+  for (const [key, value] of Object.entries(condition)) {
+    if (!['text', 'font', 'field'].includes(key)) throw new Error(`Không biết điều kiện "${key}".`)
+    if (typeof value !== 'string') throw new Error('Điều kiện phải là chữ.')
+  }
+}
+
+const fold = (s) => String(s ?? '').normalize('NFC').toLocaleLowerCase('vi')
+
+/** `models`: the report first, then its subreports. */
+function matches(models, { text, font, field }) {
+  const objects = models.flatMap((m) => m.objects)
+  if (text && !objects.some((o) => fold(o.text).includes(fold(text)))) return false
+  if (font && !objects.some((o) => fold(o.font) === fold(font))) return false
+  if (field) {
+    const f = fold(field)
+    const used = [...objects.flatMap((o) => [o.ds, o.text?.match(/\{[^}]*\}/g)?.join(' ')]), ...models.flatMap((m) => m.formulas.map((x) => x.text))]
+    if (!used.some((u) => u && fold(u).includes(f))) return false
+  }
+  return true
+}
+
+/** Replaces every occurrence; Vietnamese may be stored composed or decomposed, so both are looked for. */
+function replaceAll(text, find, to, matchCase) {
+  const forms = [...new Set([find, find.normalize('NFC'), find.normalize('NFD')])].map((f) => f.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'))
+  let count = 0
+  const next = text.replace(new RegExp(forms.join('|'), matchCase ? 'g' : 'gi'), () => (count++, to))
+  return { next, count }
+}
+const short = (s) => (s.length > 60 ? `${s.slice(0, 57)}…` : s).replace(/\s*\r?\n\s*/g, ' ⏎ ')
+
+/** The part of `before` and `after` around what differs, so a long formula stays readable. */
+function around(before, after) {
+  let i = 0
+  while (i < before.length && before[i] === after[i]) i++
+  const from = Math.max(0, i - 20)
+  const cut = (s) => (from ? '…' : '') + short(s.slice(from))
+  return `"${cut(before)}" → "${cut(after)}"`
+}
+
+/** One change applied to one report or subreport: each item is its own edit, so a refused one is only skipped. */
+async function applyChange(session, change, scope, model, log) {
+  const where = (name) => (scope ? `${scope} › ${name}` : name)
+  const attempt = async (op, line) => {
+    try {
+      const patch = await session.edit([op], scope)
+      log.change(line)
+      if (patch.model) Object.assign(model, patch.model)
+      else {
+        for (const part of ['objects', 'sections', 'formulas']) {
+          for (const x of patch[part] ?? []) {
+            const at = model[part].findIndex((y) => y.name === x.name)
+            if (at >= 0) model[part][at] = x
+          }
+        }
+        if (patch.data) model.data = patch.data
+      }
+    } catch (e) {
+      if (session.dead) throw e
+      log.refuse(`${line}: ${e.message}`)
+    }
+  }
+  const matchCase = change.matchCase !== false
+
+  if (change.type === 'replaceText') {
+    for (const o of [...model.objects]) {
+      if (o.text === undefined) continue
+      // Embedded fields are left alone: only the typed text around them is searched.
+      let count = 0
+      const next = o.text.split(/(\{[^{}]*\})/).map((part, i) => {
+        if (i % 2) return part
+        const r = replaceAll(part, change.find, change.replace, matchCase)
+        count += r.count
+        return r.next
+      }).join('')
+      if (count && next !== o.text) await attempt({ op: 'set', name: o.name, props: { text: next } }, `Text ${where(o.name)}: ${around(o.text, next)}`)
+    }
+  } else if (change.type === 'font') {
+    for (const o of [...model.objects]) {
+      if (o.font === undefined) continue
+      if (change.from && fold(o.font) !== fold(change.from)) continue
+      const props = {}
+      if (change.name && o.font !== change.name) props.font = change.name
+      if (change.size !== undefined && o.size !== change.size) props.size = change.size
+      if (Object.keys(props).length) await attempt({ op: 'set', name: o.name, props }, `Font ${where(o.name)}: ${o.font} ${o.size} → ${props.font ?? o.font} ${props.size ?? o.size}`)
+    }
+  } else if (change.type === 'replaceFormula') {
+    const each = async (text, what, op, name) => {
+      const r = replaceAll(text ?? '', change.find, change.replace, matchCase)
+      if (!r.count || r.next === text) return
+      const line = `${what}: ${around(text, r.next)}`
+      // Old reports often hold formulas that never compiled here (the application fills them in).
+      // Say so, rather than blame the replacement.
+      if (name && (await problem(session, text, name, scope))) return log.refuse(`${line}: công thức này vốn đã lỗi trên máy này nên không sửa hàng loạt được`)
+      await attempt(op(r.next), line)
+    }
+    for (const f of [...model.formulas]) await each(f.text, `Công thức @${where(f.name)}`, (text) => ({ op: 'formula', name: f.name, text }), f.name)
+    await each(model.data.filter, where('Lọc dòng'), (text) => ({ op: 'filter', text }))
+    await each(model.data.groupFilter, where('Lọc nhóm'), (text) => ({ op: 'filter', group: true, text }))
+    for (const o of [...model.objects]) {
+      if (o.csup) await each(o.csup, `Điều kiện ẩn ${where(o.name)}`, (csup) => ({ op: 'set', name: o.name, props: { csup } }))
+      if (o.ccolor) await each(o.ccolor, `Màu theo điều kiện ${where(o.name)}`, (ccolor) => ({ op: 'set', name: o.name, props: { ccolor } }))
+    }
+    for (const s of [...model.sections]) if (s.csup) await each(s.csup, `Điều kiện ẩn section ${where(s.name)}`, (csup) => ({ op: 'section', name: s.name, csup }))
+  } else if (change.type === 'schema') {
+    const tables = model.data.tables
+    if (!tables.length || tables.every((t) => t.at.toLowerCase() === change.path.toLowerCase())) return
+    try {
+      await session.edit([{ op: 'schema', path: change.path }], scope).then((p) => Object.assign(model, p.model))
+      log.change(`${scope ? `${scope} › ` : ''}Schema của ${tables.length} bảng → ${change.path}`)
+    } catch (e) {
+      // A report must not end up with half of its parts on the new schema.
+      throw new Error(`${scope ? `Subreport ${scope}: ` : ''}${e.message}`)
+    }
+  } else if (change.type === 'props') {
+    const match = wildcard(change.match)
+    for (const o of [...model.objects]) {
+      if (!match.test(o.name)) continue
+      const same = (key, value) => JSON.stringify(o[key] ?? o.fmt?.[key]) === JSON.stringify(value)
+      const props = Object.fromEntries(Object.entries(change.set).filter(([key, value]) => key === 'fmt' || !same(key, value)))
+      if (props.fmt) {
+        props.fmt = Object.fromEntries(Object.entries(props.fmt).filter(([key, value]) => o.fmt?.[key] !== value))
+        if (!Object.keys(props.fmt).length) delete props.fmt
+      }
+      if (!Object.keys(props).length) continue
+      const textual = ['font', 'size', 'b', 'i', 'u'].filter((k) => k in props)
+      if (textual.length && o.font === undefined) { log.refuse(`${where(o.name)}: đối tượng này không có chữ`); continue }
+      await attempt({ op: 'set', name: o.name, props }, `${where(o.name)}: ${Object.keys(props).map((k) => `${PROP_NAMES[k]} → ${shown(k, props[k])}`).join(', ')}`)
+    }
+  }
+}
+
+// Crystal throws on some formula names that old reports do have; those are checked under a plain name.
+const problem = (session, text, name, scope) => session.check(text, name, scope).catch((e) => {
+  if (session.dead) throw e
+  return session.check(text, undefined, scope)
+})
+
+/** Formulas of a model that do not compile, to see whether an edit broke one that used another. */
+async function broken(session, scope, model) {
+  const out = new Set()
+  for (const f of model.formulas) if (f.text.trim() && (await problem(session, f.text, f.name, scope))) out.add(f.name)
+  return out
+}
+
+/**
+ * Applies the changes to one report in memory and returns what would be written.
+ * status: change | nochange | filtered | error | unopenable | skip
+ */
+export async function changeReport(path, { host, workspace, backups, changes, condition, write, expected }) {
+  const row = { status: 'nochange', changes: [], count: 0, notes: [] }
+  let session
+  try {
+    if (await isReadOnly(path)) return { ...row, status: 'skip', notes: ['File đang đặt chỉ đọc.'] }
+    try {
+      session = await Session.open(path, { host, workspace, backups })
+    } catch (e) {
+      return { ...row, status: 'unopenable', notes: [`Crystal không mở được: ${e.message}`] }
+    }
+    row.hash = session.hash
+    if (expected && expected !== session.hash) return { ...row, status: 'skip', notes: ['File đã đổi sau khi chạy thử. Hãy chạy thử lại.'] }
+    const main = await session.model()
+    const scopes = ['', ...main.data.subs]
+    const models = [main]
+    for (const s of scopes.slice(1)) models.push(await session.model(s))
+    if (condition && Object.values(condition).some(Boolean) && !matches(models, condition)) return { ...row, status: 'filtered' }
+    const log = {
+      refused: 0,
+      change(line) { row.count++; if (row.changes.length < SHOWN) row.changes.push(line) },
+      refuse(line) { this.refused++; if (row.notes.length < SHOWN) row.notes.push(`Bỏ qua ${line}`) }
+    }
+    const formulas = changes.some((c) => c.type === 'replaceFormula')
+    const before = []
+    if (formulas) for (const [i, s] of scopes.entries()) before.push(await broken(session, s, models[i]))
+    for (const change of changes) for (const [i, s] of scopes.entries()) await applyChange(session, change, s, models[i], log)
+    if (!row.count) return { ...row, status: log.refused ? 'error' : 'nochange' }
+    if (formulas) {
+      for (const [i, s] of scopes.entries()) {
+        const worse = [...(await broken(session, s, await session.model(s)))].filter((n) => !before[i].has(n))
+        if (worse.length) throw new Error(`Công thức sẽ bị hỏng: ${worse.slice(0, 5).map((n) => `@${n}`).join(', ')}. Không lưu file này.`)
+      }
+    }
+    const bytes = await session.verified()
+    row.status = 'change'
+    if (write) await write(session, bytes)
+    return row
+  } catch (e) {
+    return { ...row, status: 'error', notes: [e.message, ...row.notes] }
+  } finally {
+    await session?.close().catch(() => {})
+  }
+}
+
+// ---- the run over many files ----
+
+/** Gives each item to one of `size` hosts; stops handing out new ones once `signal` is aborted. */
+async function pool(items, size, workspace, signal, work) {
+  let next = 0
+  await Promise.all(Array.from({ length: Math.min(size, items.length) }, async () => {
+    let host = workspace.host(), used = 0
+    while (next < items.length && !signal?.aborted) {
+      const i = next++
+      if (++used > RECYCLE) { await host.stop(); host = workspace.host(); used = 1 }
+      await work(items[i], i, host)
+    }
+    await host.stop()
+  }))
+}
+
+export function createBatch({ root = defaultBackupRoot(), hosts = 2, allow = async () => {} } = {}) {
+  const backups = createBackups(root)
+  const unsaved = createUnsaved(root)
+  const size = Math.max(1, Math.min(4, Math.floor(hosts) || 2))
+  const batches = join(root, 'batches')
+  // backups.keep reads and then writes its folder, so the hosts take turns.
+  let turn = Promise.resolve()
+  const inTurn = (work) => {
+    const run = turn.then(work)
+    turn = run.catch(() => {})
+    return run
+  }
+  const shared = { keep: (b) => inTurn(() => backups.keep(b)), link: (h, b) => inTurn(() => backups.link(h, b)) }
+
+  async function run(files, signal, work) {
+    const workspace = createWorkspace()
+    try {
+      await pool(files, size, workspace, signal, (item, i, host) => work(item, i, host, workspace))
+    } finally {
+      workspace.remove()
+    }
+  }
+
+  async function one(path, expected, host, workspace, plan, write) {
+    try {
+      await allow(path)
+      if (await unsaved.holds(hashOf(await readFile(path)))) return { status: 'skip', changes: [], count: 0, notes: ['Đang mở trong editor và có sửa chưa lưu.'] }
+    } catch (e) {
+      return { status: 'error', changes: [], count: 0, notes: [e.message] }
+    }
+    return changeReport(path, { host, workspace, backups: shared, changes: plan.changes, condition: plan.condition, expected, write })
+  }
+
+  /** What would happen, file by file. Writes nothing to the folder. */
+  async function dryRun({ folder, pattern, recursive, condition, changes }, { signal, onRow = () => {}, onTotal = () => {} } = {}) {
+    validate(changes, condition)
+    await allow(folder)
+    const files = await listFiles(folder, { pattern, recursive })
+    const plan = { id: randomUUID(), folder, changes, condition, total: files.length, rows: [] }
+    onTotal(files.length)
+    await run(files, signal, async (path, i, host, workspace) => {
+      const row = { path, file: relative(folder, path), ...(await one(path, undefined, host, workspace, plan)) }
+      plan.rows[i] = row
+      onRow(row)
+    })
+    plan.rows = plan.rows.filter(Boolean)
+    plan.cancelled = !!signal?.aborted
+    return plan
+  }
+
+  const manifestPath = (id) => {
+    if (!/^[\w-]{1,80}$/.test(id)) throw new Error('Mã lần sửa không hợp lệ.')
+    return join(batches, id, 'manifest.json')
+  }
+  let writing = Promise.resolve()
+  function store(manifest) {
+    writing = writing.then(async () => {
+      const file = manifestPath(manifest.id)
+      await mkdir(join(batches, manifest.id), { recursive: true })
+      await writeFile(`${file}.new`, JSON.stringify(manifest))
+      await rename(`${file}.new`, file)
+    })
+    return writing
+  }
+
+  /** Writes the changes of a dry run. `only`: paths to limit it to. */
+  async function apply(plan, { only, signal, onRow = () => {}, onTotal = () => {} } = {}) {
+    const chosen = plan.rows.filter((r) => r.status === 'change' && (!only || only.includes(r.path)))
+    if (!chosen.length) throw new Error('Không có file nào để sửa.')
+    const stamp = new Date().toISOString().replace(/\D/g, '').slice(0, 14)
+    const manifest = { id: `${stamp}-${randomUUID().slice(0, 8)}`, at: Date.now(), folder: plan.folder, changes: plan.changes, files: [] }
+    await store(manifest)
+    onTotal(chosen.length)
+    const rows = []
+    await run(chosen, signal, async (planned, i, host, workspace) => {
+      const row = { path: planned.path, file: planned.file, ...(await one(planned.path, planned.hash, host, workspace, plan, async (session, bytes) => {
+        const entry = { path: session.path, file: planned.file, copy: `${i}.rpt`, before: session.hash, after: hashOf(bytes), done: false }
+        // The batch keeps its own copy: the editor's history drops old versions.
+        await writeFile(join(batches, manifest.id, entry.copy), session.original, { flag: 'wx' })
+        manifest.files.push(entry)
+        // Recorded before the file changes, so that a crash in between can still be restored.
+        await store(manifest)
+        await session.commit(bytes)
+        entry.done = true
+        await store(manifest)
+      })) }
+      if (row.status === 'change') row.status = 'done'
+      else if (row.status === 'nochange' || row.status === 'filtered') row.status = 'skip'
+      rows[i] = row
+      onRow(row)
+    })
+    return { id: manifest.id, total: chosen.length, rows: rows.filter(Boolean), cancelled: !!signal?.aborted }
+  }
+
+  async function read(id) {
+    try { return JSON.parse(await readFile(manifestPath(id), 'utf8')) } catch { throw new Error('Không tìm thấy lần sửa hàng loạt này.') }
+  }
+
+  /** Puts back the originals of one batch, only where the file still holds what the batch wrote. */
+  async function restore(id, { signal, onRow = () => {}, onTotal = () => {} } = {}) {
+    const manifest = await read(id)
+    onTotal(manifest.files.length)
+    const rows = []
+    for (const entry of manifest.files) {
+      if (signal?.aborted) break
+      const row = { path: entry.path, file: entry.file, status: 'done', notes: [] }
+      try {
+        await allow(entry.path)
+        const now = hashOf(await readFile(entry.path))
+        if (now === entry.before) row.notes.push('File đã đúng bản gốc.')
+        else if (now !== entry.after) { row.status = 'skip'; row.notes.push('File đã được sửa sau lần này nên không khôi phục đè lên.') }
+        else if (await unsaved.holds(now)) { row.status = 'skip'; row.notes.push('Đang mở trong editor và có sửa chưa lưu.') }
+        else {
+          const original = await readFile(join(batches, id, entry.copy))
+          if (hashOf(original) !== entry.before) throw new Error('Bản sao lưu bị hỏng.')
+          await replaceFile(entry.path, original, now)
+          await shared.link(await shared.keep(original), original)
+        }
+      } catch (e) {
+        row.status = 'error'
+        row.notes.push(e.code === 'ENOENT' ? 'Không còn file này.' : e.message)
+      }
+      rows.push(row)
+      onRow(row)
+    }
+    return { id, total: manifest.files.length, rows, cancelled: !!signal?.aborted }
+  }
+
+  /** Past batches, newest first. */
+  async function history(limit = 20) {
+    const ids = (await readdir(batches).catch(() => [])).sort().reverse()
+    const out = []
+    for (const id of ids) {
+      if (out.length >= limit) break
+      const m = await read(id).catch(() => null)
+      if (m?.files.length) out.push({ id, at: m.at, folder: m.folder, files: m.files.length, paths: m.files.map((f) => f.path) })
+    }
+    return out
+  }
+
+  return { dryRun, apply, restore, history, read }
+}

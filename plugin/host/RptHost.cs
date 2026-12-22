@@ -1105,6 +1105,9 @@ static class TextRuns {
       Paragraph p;
       if (i < head) p = old[i];
       else if (i >= lines.Length - tail) p = old[old.Count - (lines.Length - i)];
+      // Rewriting a line that did not change can leave it without elements (a blank line between two
+      // changed ones), and Crystal then crashes while saving.
+      else if (old.Count == lines.Length && before[i] == lines[i]) p = old[i];
       else {
         p = old[Math.Min(i, Math.Max(old.Count - tail - 1, 0))].Clone(true);
         WriteLine(p, lines[i], o.FontColor);
