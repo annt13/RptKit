@@ -341,7 +341,8 @@ function draw(o: Obj) {
     if (o.u) s.textDecoration = 'underline'
     s.color = o.color ?? '#000'
     s.textAlign = ALIGN[o.al ?? 0] ?? ''
-    if (o.rot) { s.writingMode = 'vertical-rl'; if (o.rot === 1) s.transform = 'rotate(180deg)' }
+    // Only the writing turns: borders, background and handles stay where the box is.
+    if (o.rot) el.replaceChildren(h('div', { className: o.rot === 1 ? 'turn up' : 'turn', textContent: el.textContent }))
   } else {
     el.classList.add('ph')
     el.textContent = KINDS[o.kind] ?? 'Đối tượng'
@@ -437,7 +438,7 @@ export function mark() {
   if (selected.size !== 1 || state.readOnly) return
   const o = chosen()[0]
   const el = o && nodes.get(o.name)
-  if (!o || !el || o.rot || o.locked) return
+  if (!o || !el || o.locked) return
   const flat = o.kind === LINE ? (o.y2 === o.y && o.sec2 === o.sec ? 'ew' : 'ns') : ''
   for (const [dir, fx, fy] of HANDLES) {
     if (flat && (dir.length > 1 || !flat.includes(dir))) continue

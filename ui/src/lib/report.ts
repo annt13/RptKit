@@ -49,8 +49,18 @@ export type RealRequest = { source: 'xml' | 'db'; file?: string; data?: string; 
 export type Printed = { pages: number; replaced: string[]; notes?: string[] }
 export type Data = { filter: string; groupFilter: string; groups: Group[]; sorts: Sort[]; params: Param[]; tables: Table[]; subs: string[]; running: Running[] }
 type Undoable = { canUndo: boolean; canRedo: boolean }
+/** The whole page in twips. paper: A4, A5, A3, Letter, custom, or "" for any other. */
+export type Page = {
+  paper: string; w: number; h: number; orient: number
+  /** Crystal's name for the paper; byPrinter: only a printer driver knows its size. */
+  label: string; byPrinter: boolean
+  /** Printer the report remembers, or "". */
+  printer: string
+}
 export type Model = Undoable & {
   width: number; height: number; margins: number[]
+  /** null in a subreport. */
+  page: Page | null
   sections: Section[]; objects: Obj[]; formulas: Formula[]; fields: Field[]
   data: Data
   /** The subreport shown, or null for the report itself. */

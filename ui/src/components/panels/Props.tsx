@@ -11,6 +11,7 @@ import { Button } from '@/components/ui/button'
 import {
   Block, Btn, Check, CodeArea, ColorField, Field, Flag, Group, Head, Line, Note, NumberField, NumberIn, Row, Segments, Select, SmallText, TextBox, Unsaved, ctrlEnter
 } from '@/components/common'
+import { PageSetup } from '@/components/panels/Page'
 import { useRef, useState } from 'react'
 
 /** A condition formula with ready-made examples; value null means the chosen objects differ. */
@@ -78,11 +79,12 @@ export function PropsPanel() {
     if (state.section && sectionOf(state.section)) return <SectionProps key={state.section} name={state.section} />
     return (
       <>
-        <div className="flex flex-col items-center gap-2 px-6 py-12 text-center">
+        <div className="flex flex-col items-center gap-2 px-6 py-8 text-center">
           <MousePointerClick className="size-5 text-muted-foreground" />
           <b className="font-medium">Chưa chọn đối tượng</b>
           <Note className="text-pretty">Bấm vào một đối tượng trên trang để sửa, hoặc quét chuột để chọn nhiều. Bấm tên section bên trái để sửa section.</Note>
         </div>
+        <PageSetup />
         <dl className="mx-3 grid grid-cols-[1fr_auto] gap-y-2 border-t pt-3 text-muted-foreground">
           <dt>Sửa chữ tại chỗ</dt><dd>Bấm đúp</dd>
           <dt>Chọn thêm</dt><dd>Shift + bấm</dd>
@@ -168,6 +170,12 @@ export function PropsPanel() {
                 <Flag key={v} label={`Căn ${text.toLowerCase()}`} on={al === v} disabled={readOnly} onClick={() => setProps({ al: v }, hasFont)}>{icon}</Flag>)}
             </Segments>
           </div>
+          <Row label="Xoay chữ">
+            <Segments>
+              {([[0, '0°'], [1, '90°'], [2, '270°']] as const).map(([v, text]) =>
+                <Flag key={v} label={`Xoay chữ ${text}`} on={same('rot', fonts) === v} disabled={readOnly} onClick={() => setProps({ rot: v }, hasFont)}>{text}</Flag>)}
+            </Segments>
+          </Row>
           <div className="grid grid-cols-2 gap-1.5">
             {colorBox}
             <div className="flex min-w-0 gap-0.5 [&>label]:flex-1">
