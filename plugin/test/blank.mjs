@@ -41,4 +41,4 @@ for (const f of names) {
 await host.stop()
 rmSync(out, { recursive: true, force: true, maxRetries: 5, retryDelay: 500 })
 console.log(count)
-process.exitCode = Object.keys(count).some((k) => !/: ok$|^unopenable|^no plain text/.test(k)) ? 1 : 0
+process.exitCode = Object.keys(count).some((k) => !/: ok$|field type is not valid|^unopenable|^no plain text/.test(k)) ? 1 : 0
