@@ -57,7 +57,7 @@ node test/batch4.mjs ..\Report 90 0/9          # đến 8/9
 |---|---|
 | `npm run typecheck` | 0 lỗi |
 | `page.mjs` (100 report) | 100/100; 500 lần đổi trang, 5271 đối tượng xoay, 40 trang in được đo |
-| `page.mjs` (18 report khổ lạ: khổ riêng, khổ driver, nhớ máy in, No Printer) | 18/18; từ chối đúng 2 lần đổi hướng ở một report tem (lề quá lớn). Chạy trước khi thêm `Settle` và đặt lại lề |
+| `page.mjs` (22 report khổ lạ hoặc từng lỗi: khổ riêng, khổ driver, nhớ máy in, No Printer) | 22/22; 109 lần đổi trang, 657 đối tượng xoay; từ chối đúng 1 lần đổi hướng ở một report tem (lề quá lớn) |
 | `corpus.mjs` | 100/100 |
 | `batch3.mjs` | 90/90 (4 lần "formula delete refused" là đúng) |
 | `batch4.mjs` | 90/90 |
