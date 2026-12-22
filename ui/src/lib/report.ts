@@ -34,7 +34,17 @@ export type Param = {
   /** Why it cannot be changed here. */
   fixed: string | null
 }
-export type Table = { name: string; alias: string; fields: number; kind: string; xml: boolean; at: string }
+/** How a table is connected; no password ever comes back. `key` is shared by tables on one connection. */
+export type Conn = { type: 'xml' | 'dsn' | 'string' | 'oledb' | 'other'; provider: string; server: string; database: string; user: string; windows: boolean; key: string }
+export type Table = { name: string; alias: string; fields: number; kind: string; xml: boolean; at: string; conn: Conn }
+export type PrintParam = {
+  name: string; sub: string | null; prompt: string; kind: 'String' | 'Number' | 'Currency' | 'Boolean' | 'Date' | 'DateTime' | 'Time'
+  multi: boolean; range: 'DiscreteValue' | 'RangeValue' | 'DiscreteAndRangeValue'; optional: boolean; values: { v: string; d: string }[]
+}
+export type PrintInfo = { params: PrintParam[]; connections: (Conn & { remembered: boolean })[]; db: boolean }
+export type ParamValue = { name: string; sub: string | null; values: ({ v: string } | { from: string; to: string })[] }
+export type RealRequest = { source: 'xml' | 'db'; file?: string; data?: string; params: ParamValue[]; logins?: { key: string; user: string; password: string }[] }
+export type Printed = { pages: number; replaced: string[]; notes?: string[] }
 export type Data = { filter: string; groupFilter: string; groups: Group[]; sorts: Sort[]; params: Param[]; tables: Table[]; subs: string[] }
 type Undoable = { canUndo: boolean; canRedo: boolean }
 export type Model = Undoable & {
@@ -217,8 +227,18 @@ export class Report {
   readBackup(file: string) { return this.binary('restore', { file }) }
   async preview(rows: number) {
     await this.sync()
-    return this.call<{ pages: number; replaced: string[] }>('preview', { rows }, false)
+    return this.call<Printed>('preview', { rows }, false)
   }
+  async previewReal(request: RealRequest) {
+    await this.sync()
+    return this.call<Printed>('preview', request, false)
+  }
+  async previewInfo() {
+    await this.sync()
+    return this.call<PrintInfo>('previewInfo', {}, false)
+  }
+  /** The worker then deletes the printed data. */
+  previewClose() { return this.call<boolean>('previewClose', {}, false) }
   page(index: number, width: number) { return this.binary('page', { index, width }) }
   pdf() { return this.binary('pdf', {}) }
 

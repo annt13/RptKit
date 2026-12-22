@@ -106,7 +106,7 @@ partial class Doc {
     foreach (ISCRTable t in db.Database.Tables) {
       var a = t.ConnectionInfo.Attributes;
       tables.Add(new Dict { { "name", t.Name }, { "alias", t.Alias }, { "fields", t.DataFields.Count }, { "kind", Text(a, "QE_DatabaseType") }, { "xml", IsXml(t) },
-        { "at", IsXml(t) ? SchemaPath(t) : string.Join(" · ", new[] { Text(a, "QE_ServerDescription"), Text(a, "QE_DatabaseName") }.Where(x => x != "")) } });
+        { "at", IsXml(t) ? SchemaPath(t) : HidePasswords(string.Join(" · ", new[] { Text(a, "QE_ServerDescription"), Text(a, "QE_DatabaseName") }.Where(x => x != ""))) }, { "conn", Connection(t) } });
     }
     return new Dict {
       { "filter", FilterText(def.RecordFilter) }, { "groupFilter", FilterText(def.GroupFilter) },
@@ -241,6 +241,7 @@ partial class Doc {
       case "paramAdd": case "paramEdit": return PlanParameter(op, touched);
       case "paramDelete": return PlanParameterDelete(op, touched);
       case "schema": return PlanSchema(op, touched);
+      case "connect": return PlanConnect(op, touched);
     }
     throw new Exception("Unknown edit: " + op["op"]);
   }
@@ -584,37 +585,45 @@ partial class Doc {
     return set;
   }
 
-  /// Points every table at another XSD or XML file, which also brings in its new columns.
+  /// Points every table at another XSD or XML file, which also brings in its new columns. It is also the way
+  /// back from SQL/ODBC: then every column has to be in the file, and subreports can come along.
   Step PlanSchema(Dict op, Touched touched) {
     var path = ((string)op["path"] ?? "").Trim().Trim('"').Trim();
     var ext = path == "" ? "" : Path.GetExtension(path).ToLowerInvariant();
     if (ext != ".xsd" && ext != ".xml") throw new Exception("Hãy nhập đường dẫn đầy đủ tới file .xsd hoặc .xml.");
     if (!Path.IsPathRooted(path) || !File.Exists(path)) throw new Exception("Không tìm thấy file " + path);
-    var tables = db.Database.Tables.Cast<ISCRTable>().ToList();
-    if (tables.Count == 0) throw new Exception("Report không có bảng nào.");
-    if (tables.Any(t => !IsXml(t))) throw new Exception("Report có bảng không phải kiểu dataset (XML). Hãy đổi kết nối bằng Crystal Designer.");
+    var places = Places(op.ContainsKey("subs") && (bool)op["subs"]);
+    var back = places.Any(p => !IsXml(p.Table));
+    if (!back) places = Places(false); // a new schema for dataset tables stays within what is being edited
+    if (places.Count == 0) throw new Exception("Report không có bảng nào.");
     var schema = ReadSchema(path);
-    var names = new Dictionary<string, string>(); // alias -> table in the file
+    var names = new List<KeyValuePair<Place, string>>(); // table -> table in the file
     var usage = Usage();
-    foreach (var t in tables) {
-      var next = schema.Tables.Contains(t.Name) ? schema.Tables[t.Name] : tables.Count == 1 && schema.Tables.Count == 1 ? schema.Tables[0] : null;
-      if (next == null) throw new Exception("File schema không có bảng " + t.Name + ". File có: " + Some(schema.Tables.Cast<DataTable>().Select(x => x.TableName)) + ".");
-      var lost = t.DataFields.Cast<ISCRField>().Where(f => !next.Columns.Contains(f.Name) && Names(usage, f.FormulaForm)).Select(f => f.Name).ToList();
-      if (lost.Count > 0) throw new Exception("File schema thiếu cột đang dùng trên report: " + Some(lost) + ".");
-      names[t.Alias] = next.TableName;
+    foreach (var p in places) {
+      var t = p.Table;
+      var next = schema.Tables.Contains(t.Name) ? schema.Tables[t.Name] : places.Count == 1 && schema.Tables.Count == 1 ? schema.Tables[0] : null;
+      if (next == null) throw new Exception("File schema không có bảng " + Label(p) + ". File có: " + Some(schema.Tables.Cast<DataTable>().Select(x => x.TableName)) + ".");
+      var lost = t.DataFields.Cast<ISCRField>().Where(f => !next.Columns.Contains(f.Name) && (!IsXml(t) || Names(usage, f.FormulaForm))).Select(f => f.Name).ToList();
+      if (lost.Count > 0) throw new Exception((IsXml(t) ? "File schema thiếu cột đang dùng trên report: " : "File schema thiếu cột của bảng " + Label(p) + ": ") + Some(lost) + ".");
+      names.Add(new KeyValuePair<Place, string>(p, next.TableName));
     }
     var connection = "{" + Guid.NewGuid() + "}";
     return Structural(touched, true, () => {
-      foreach (var alias in names.Keys) {
-        var old = db.Database.Tables.Cast<ISCRTable>().First(t => t.Alias == alias);
+      foreach (var pair in names) {
+        var old = Live(pair.Key);
         var next = old.Clone(true);
         // A new bag: with the old one some reports fail with "incorrect log on parameters".
         var bag = new PropertyBagClass();
         bag.Add(PathKeys[0], path);
         bag.Add("Internal Connection ID", connection);
-        next.ConnectionInfo.Attributes["QE_LogonProperties"] = bag;
-        if (next.Name != names[alias]) { next.Name = names[alias]; next.QualifiedName = names[alias]; }
-        db.SetTableLocation(old, next);
+        if (IsXml(old)) next.ConnectionInfo.Attributes["QE_LogonProperties"] = bag;
+        else {
+          next.ConnectionInfo.Attributes = Attributes("crdb_adoplus.dll", "ADO.NET (XML)", bag, "", false);
+          next.ConnectionInfo.UserName = "";
+          next.ConnectionInfo.Password = "";
+        }
+        if (next.Name != pair.Value) { next.Name = pair.Value; next.QualifiedName = pair.Value; }
+        Controller(pair.Key.Sub).SetTableLocation(old, next);
       }
     });
   }

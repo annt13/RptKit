@@ -4,7 +4,7 @@ import { useRef, useState } from 'react'
 import { ArrowDown, ArrowUp, Database, Ellipsis, Pencil, Plus, Trash2 } from 'lucide-react'
 import * as core from '@/core'
 import { state, drafts, objects, edit, slowEdit, report } from '@/core'
-import type { Obj, Param, Sort } from '@/lib/report'
+import type { Obj, Param, Sort, Table } from '@/lib/report'
 import { shortName } from '@/lib/constants'
 import { Btn, Card, Check, CodeArea, Group, Line, Mini, Note, Row, Select, Title, Unsaved, ctrlEnter, itemClass } from '@/components/common'
 import { Button } from '@/components/ui/button'
@@ -347,25 +347,105 @@ function ParamForm({ p }: { p: Form }) {
 }
 
 function Source() {
-  const { tables } = state.model.data
+  const { tables, subs } = state.model.data
   const input = useRef<HTMLInputElement>(null)
   if (!tables.length) return <Note>Không có bảng nào.</Note>
-  const cards = tables.map((t) => (
-    <Card key={t.alias}>
-      <div className="flex items-center gap-1.5"><Database className="size-3.5 text-muted-foreground" /><Title>{t.alias === t.name ? t.alias : `${t.alias} (${t.name})`}</Title></div>
-      <Note>{t.kind} · {t.fields} field</Note>
-      <div className="muted path break-all text-muted-foreground">{t.at || 'Không ghi vị trí file'}</div>
-    </Card>
-  ))
-  if (tables.some((t) => !t.xml)) return <>{cards}<Note>Kiểu kết nối này chỉ đổi được trong Crystal Designer.</Note></>
-  const apply = () => slowEdit({ op: 'schema', path: input.current!.value }, () => { drafts.delete('schema'); if (input.current) input.current.value = ''; core.say('Đã đổi schema cho mọi bảng') })
+  const groups = new Map<string, Table[]>()
+  for (const t of tables) groups.set(t.conn.key, [...(groups.get(t.conn.key) ?? []), t])
+  const sql = tables.some((t) => !t.xml)
+  const apply = () => slowEdit({ op: 'schema', path: input.current!.value, subs: sql }, () => { drafts.delete('schema'); if (input.current) input.current.value = ''; core.say(sql ? 'Đã chuyển về dataset XML' : 'Đã đổi schema cho mọi bảng') })
   return (
     <>
-      {cards}
-      <Note>Đổi file schema (.xsd, .xml) cho mọi bảng, cũng là cách nhận cột mới. Dán đường dẫn đầy đủ của file trên máy này:</Note>
+      {[...groups].map(([key, list]) => <ConnectionCard key={key} tables={list} subs={state.model.scope === null && subs.length > 0} />)}
+      <Note>{sql
+        ? 'Chuyển mọi bảng về dataset XML: file .xsd hoặc .xml phải có đủ các cột. Dán đường dẫn đầy đủ của file trên máy này:'
+        : 'Đổi file schema (.xsd, .xml) cho mọi bảng, cũng là cách nhận cột mới. Dán đường dẫn đầy đủ của file trên máy này:'}</Note>
       <Input ref={input} aria-label="File schema" defaultValue={drafts.get('schema') ?? ''} placeholder="D:\Schema\BaoCao.xsd" spellCheck={false} className="font-mono"
         onInput={(e) => { drafts.set('schema', e.currentTarget.value) }} onKeyDown={(e) => { if (e.key === 'Enter') void apply() }} />
       <Btn label="Đổi schema cho mọi bảng" onClick={apply} disabled={state.readOnly}>Đổi schema</Btn>
     </>
+  )
+}
+
+const CONNECTIONS = { xml: 'Dataset (XML)', dsn: 'ODBC, DSN', string: 'ODBC, chuỗi kết nối', oledb: 'OLE DB', other: 'Kiểu khác' }
+/** The tables that share one connection, and how to move them to another. */
+function ConnectionCard({ tables, subs }: { tables: Table[]; subs: boolean }) {
+  const c = tables[0]!.conn
+  const [open, setOpen] = useState(false)
+  const server = c.type === 'oledb' || c.type === 'dsn' || c.type === 'string' ? c.server : tables[0]!.at
+  const facts: [string, string][] = c.type === 'xml' ? [] : [
+    [c.type === 'dsn' ? 'DSN' : c.type === 'string' ? 'Chuỗi' : 'Server', server], ['Provider', c.provider], ['Database', c.database], ['User', c.windows ? '(tài khoản Windows)' : c.user]]
+  return (
+    <Card>
+      {tables.map((t) => (
+        <div key={t.alias} className="flex items-center gap-1.5">
+          <Database className="size-3.5 shrink-0 text-muted-foreground" /><Title>{t.alias === t.name ? t.alias : `${t.alias} (${t.name})`}</Title>
+          <span className="ml-auto shrink-0 text-muted-foreground">{t.fields} field</span>
+        </div>
+      ))}
+      <Note>{CONNECTIONS[c.type]} · {tables[0]!.kind}</Note>
+      {c.type === 'xml'
+        ? <div className="muted path break-all text-muted-foreground">{tables[0]!.at || 'Không ghi vị trí file'}</div>
+        : facts.filter(([, v]) => v).map(([k, v]) => <div key={k} className="muted break-all text-muted-foreground">{k}: <span className="text-foreground">{v}</span></div>)}
+      {open
+        ? <ConnectForm tables={tables} subs={subs} done={() => setOpen(false)} />
+        : <Button variant="outline" size="xs" disabled={state.readOnly} onClick={() => setOpen(true)}>{c.type === 'xml' ? 'Chuyển sang SQL/ODBC…' : 'Đổi kết nối…'}</Button>}
+    </Card>
+  )
+}
+
+/** The password stays in this form until it is sent; it is never kept in drafts or shown again. */
+function ConnectForm({ tables, subs, done }: { tables: Table[]; subs: boolean; done: () => void }) {
+  const was = tables[0]!.conn
+  const [type, setType] = useState(was.type === 'dsn' || was.type === 'string' || was.type === 'oledb' ? was.type : 'dsn')
+  const [windows, setWindows] = useState(was.windows)
+  const [all, setAll] = useState(true)
+  const [alias, setAlias] = useState('')
+  const form = useRef<HTMLDivElement>(null)
+  const same = type === was.type
+  const apply = () => {
+    const read = (name: string) => form.current!.querySelector<HTMLInputElement>(`[data-f="${name}"]`)?.value ?? ''
+    const op = { op: 'connect', key: was.key, alias, subs: subs && all && !alias, type, windows: windows && type !== 'dsn',
+      server: read('server'), database: read('database'), provider: read('provider'), user: read('user'), password: read('password') }
+    void slowEdit(op, () => { done(); core.say('Đã đổi kết nối, đã kiểm tra đủ bảng và cột') })
+  }
+  const box = (name: string, label: string, initial: string, extra: React.ComponentProps<typeof Input> = {}) => (
+    <Row label={label}><Input key={`${type}-${name}`} data-f={name} aria-label={label} defaultValue={initial} spellCheck={false} autoComplete="off" onKeyDown={(e) => { if (e.key === 'Enter') apply() }} {...extra} /></Row>
+  )
+  return (
+    <div ref={form} className="flex flex-col gap-1.5 border-t pt-1.5">
+      <Row label="Nguồn">
+        <NativeSelect aria-label="Kiểu kết nối" value={type} onChange={(e) => setType(e.target.value as typeof type)}>
+          <option value="dsn">ODBC, tên DSN</option>
+          <option value="string">ODBC, chuỗi kết nối</option>
+          <option value="oledb">OLE DB (SQL Server…)</option>
+        </NativeSelect>
+      </Row>
+      {type === 'oledb' && box('provider', 'Provider', same ? was.provider : 'SQLOLEDB')}
+      {box('server', type === 'dsn' ? 'DSN' : type === 'string' ? 'Chuỗi' : 'Server', same ? was.server : '', { placeholder: type === 'string' ? 'Driver={…};Server=…' : '' })}
+      {box('database', 'Database', same ? was.database : '')}
+      {type !== 'dsn' && <Check text="Đăng nhập Windows" value={windows} set={setWindows} />}
+      {(!windows || type === 'dsn') && (
+        <>
+          {box('user', 'User', was.user)}
+          {box('password', 'Mật khẩu', '', { type: 'password' })}
+        </>
+      )}
+      {type === 'string' && <Note>Không ghi UID, PWD trong chuỗi: chuỗi được lưu vào file report.</Note>}
+      {tables.length > 1 && (
+        <Row label="Bảng">
+          <NativeSelect aria-label="Bảng cần đổi" value={alias} onChange={(e) => setAlias(e.target.value)}>
+            <option value="">Tất cả {tables.length} bảng</option>
+            {tables.map((t) => <option key={t.alias} value={t.alias}>{t.alias}</option>)}
+          </NativeSelect>
+        </Row>
+      )}
+      {subs && !alias && <Check text="Cả bảng cùng kết nối trong subreport" value={all} set={setAll} />}
+      <Note>Mật khẩu chỉ giữ trong bộ nhớ, không lưu vào report.</Note>
+      <Line>
+        <Btn size="xs" variant="default" label="Thử kết nối và đổi" onClick={apply} disabled={state.readOnly} />
+        <Btn size="xs" variant="ghost" label="Hủy đổi kết nối" onClick={done}>Hủy</Btn>
+      </Line>
+    </div>
   )
 }

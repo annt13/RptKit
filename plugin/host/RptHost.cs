@@ -64,13 +64,16 @@ static class Program {
   static readonly Dictionary<string, Preview> Previews = new Dictionary<string, Preview>();
   static object ShowPreview(string cmd, string key, Dict r) {
     if (cmd == "preview") {
-      Previews.Remove(key);
-      var made = new Preview((string)r["path"], (string)r["pdf"], (int)r["rows"]);
+      var made = new Preview(r); // a failure leaves the preview shown before as it was
       Previews[key] = made;
       return made.Info();
     }
+    // Real data is not kept once the preview closes.
+    if (cmd == "drop") { Previews.Remove(key); return true; }
+    if (cmd == "printInfo") return Doc.PrintInfo((string)r["path"]);
     Preview p;
     if (!Previews.TryGetValue(key, out p)) throw new GoneException();
+    if (cmd == "pdf") { p.Pdf((string)r["path"]); return true; }
     p.Page((int)r["index"], (int)r["width"], (string)r["path"]);
     return true;
   }
@@ -79,7 +82,7 @@ static class Program {
     var cmd = (string)r["cmd"];
     if (cmd == "ping") return typeof(ReportDocument).Assembly.GetName().Version.ToString();
     var key = (string)r["doc"];
-    if (cmd == "preview" || cmd == "page") return ShowPreview(cmd, key, r);
+    if (cmd == "preview" || cmd == "page" || cmd == "pdf" || cmd == "drop" || cmd == "printInfo") return ShowPreview(cmd, key, r);
     Doc doc;
     if (cmd == "open") {
       if (Docs.TryGetValue(key, out doc)) { Docs.Remove(key); doc.Close(); }
@@ -465,6 +468,7 @@ partial class Doc {
     redo.Clear();
     var patch = Patch(batch.Touched);
     patch["added"] = added;
+    if (connected != null) { patch["connected"] = connected; connected = null; }
     return patch;
   }
 
