@@ -980,7 +980,9 @@ partial class Doc {
     var total = RunningNaming("{@" + name + "}");
     if (total != null) throw new Exception("Running total #" + total + " đang dùng @" + name + ".");
     // Crystal would quietly delete every field that shows it.
-    if (f.UseCount > 0) throw new Exception("Công thức @" + name + " đang được dùng trên report. Hãy xóa các field dùng nó trước.");
+    // UseCount is only counted when a report opens: a field placed since then is found on the page.
+    if (f.UseCount > 0 || AllObjects().Select(ObjectInfo).Any(o => new[] { "ds", "text" }.Any(k => o.ContainsKey(k) && Names((string)o[k], "{@" + name + "}"))))
+      throw new Exception("Công thức @" + name + " đang được dùng trên report. Hãy xóa các field dùng nó trước.");
     var form = "{@" + name + "}";
     // Crystal lists a formula that does not compile twice, and removing it is not reliable.
     if (Broken().Contains(f.FormulaForm)) throw new Exception("Công thức @" + name + " đang lỗi nên Crystal không xóa được an toàn. Hãy sửa cho đúng (hoặc để trống) rồi xóa.");

@@ -58,7 +58,7 @@ export const OPS = {
   paramAdd: ['Create a parameter.', { name, vt: oneOf([6, 7, 8, 9, 10, 11, 15], '6 number, 7 currency, 8 boolean, 9 date, 10 time, 11 string, 15 datetime'), prompt: str(), multi: bool(), custom: bool(), optional: bool(), range: oneOf([0, 1, 2], '0 range, 1 discrete, 2 both'), values: { type: 'array', items: object({ v: str(), d: str() }, ['v']) } }, ['name']],
   paramEdit: ['Change a parameter; leave out `values` to keep the existing default values.', { name, vt: oneOf([6, 7, 8, 9, 10, 11, 15]), prompt: str(), multi: bool(), custom: bool(), optional: bool(), range: oneOf([0, 1, 2]), values: { type: 'array', items: object({ v: str(), d: str() }, ['v']) } }, ['name']],
   paramDelete: ['Delete an unused parameter.', { name }, ['name']],
-  runningAdd: ['Create a running total (default: sum of every record, never reset). Place it with add ds "{#name}".', running, ['name', 'ds']],
+  runningAdd: ['Create a running total (default: sum of every record, never reset). Place it with add ds "{#name}" (a text object, no number format), or, to format it, formulaAdd text "{#name}" then add ds "{@thatFormula}".', running, ['name', 'ds']],
   runningEdit: ['Change a running total; what is left out stays.', running, ['name']],
   runningDelete: ['Delete an unused running total.', { name: running.name }, ['name']],
   page: ['Page setup of the main report. Objects are not moved or resized.', { paper: { type: 'string', enum: ['A4', 'A5', 'A3', 'Letter', 'custom'] }, w: int('custom paper width, twips'), h: int('custom paper height, twips'), orient: oneOf([1, 2], '1 portrait, 2 landscape'), margins: { type: 'array', items: { type: 'integer' }, description: 'left, top, right, bottom in twips' } }, []],

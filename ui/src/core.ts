@@ -369,11 +369,11 @@ function place(el: HTMLElement, o: Obj) {
 }
 
 /** For changes that make Crystal save and read the report again, which takes about a second. */
-export async function slowEdit(op: Op, after?: (p: Patch) => void) {
+export async function slowEdit(op: Op | Op[], after?: (p: Patch) => void) {
   const was = state.status
   state.busy = true
   say('Đang xử lý…')
-  try { await edit([op], after) } finally {
+  try { await edit(Array.isArray(op) ? op : [op], after) } finally {
     state.busy = false
     if (state.status === 'Đang xử lý…') state.status = was
     emit()
@@ -682,9 +682,10 @@ view.addEventListener('drop', (e) => {
   const r = el.getBoundingClientRect()
   add(el.dataset.sec!, (e.clientX - r.left) * TWIP / state.zoom, (e.clientY - r.top) * TWIP / state.zoom, ds)
 })
-function add(sec: string, x: number, y: number, ds?: string) {
+/** `before`: ops the new object needs, in the same undo step. */
+function add(sec: string, x: number, y: number, ds?: string, before: Op[] = []) {
   const height = Math.min(255, sectionOf(sec)!.h) || 255 // the host makes room in a flat section
-  void edit([{
+  void edit([...before, {
     op: 'add', sec, x: grid(Math.max(0, x), false), y: Math.max(0, Math.min(grid(y, false), sectionOf(sec)!.h - height)),
     w: 1800, h: height, ...(ds ? { ds } : { text: 'Văn bản' })
   }], (p) => { const o = objects.get(p.added![0]!); if (!ds && o) editText(o) })
@@ -696,9 +697,9 @@ function target(min: number) {
   if (!sec) fail('Chưa có section nào đủ cao. Kéo mép dưới của section để nới ra.')
   return sec
 }
-export function addHere(ds?: string) {
+export function addHere(ds?: string, before?: Op[]) {
   const sec = target(255)
-  if (sec) add(sec, 60, 0, ds)
+  if (sec) add(sec, 60, 0, ds, before)
 }
 export function addShape(shape: 'line' | 'box') {
   const sec = target(shape === 'box' ? 240 : 60)

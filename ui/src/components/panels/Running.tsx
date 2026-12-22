@@ -3,7 +3,7 @@ import { useState } from 'react'
 import { Plus } from 'lucide-react'
 import * as core from '@/core'
 import { state, slowEdit } from '@/core'
-import type { Condition, Running } from '@/lib/report'
+import type { Condition, Op, Running } from '@/lib/report'
 import { shortName } from '@/lib/constants'
 import { Btn, Card, CodeArea, Line, Note, Row, Select, Title, itemClass } from '@/components/common'
 import { Button } from '@/components/ui/button'
@@ -109,19 +109,39 @@ function RunningForm({ f }: { f: Form }) {
         {f.isNew
           ? <Btn size="xs" variant="ghost" label="Hủy running total mới" onClick={() => { form = null; core.emit() }}>Hủy</Btn>
           : <Btn size="xs" label="Đặt lên trang" onClick={() => place(f.name)} disabled={readOnly} />}
+        {!f.isNew && <Btn size="xs" label="Đặt dạng field" onClick={() => placeField(f.name)} disabled={readOnly} />}
         {was && <Btn size="xs" variant="destructive" label="Xóa running total" disabled={readOnly}
-          onClick={() => slowEdit({ op: 'runningDelete', name: f.name }, () => core.say(`Đã xóa #${f.name} · Ctrl+Z để lấy lại`))}>Xóa</Btn>}
+          onClick={() => remove(f.name)}>Xóa</Btn>}
       </Line>
-      {was && <Note>Trên trang, running total nằm trong một ô chữ {`{#${f.name}}`}; không chuyển sang section khác được, hãy xóa rồi đặt lại.</Note>}
+      {was && <Note>Đặt lên trang: ô chữ {`{#${f.name}}`}, không định dạng số được và không chuyển section được. Đặt dạng field: field của công thức trả về running total, định dạng số/ngày được.</Note>}
     </Card>
   )
 }
 
-/** Into the chosen section; with nothing chosen, beside the records it counts, when that section has the height:
- *  an object added to a flat one gets no height, and the report then fails to print. */
-function place(name: string) {
+/** Formulas that only hand on this running total. */
+const wrappers = (name: string) => state.model.formulas.filter((f) => f.text.trim().toLowerCase() === `{#${name}}`.toLowerCase())
+
+/** Into the chosen section; with nothing chosen, beside the records it counts. */
+function place(name: string, ds = `{#${name}}`, before?: Op[]) {
   if (!state.section && !core.chosen().length) state.section = state.model.sections.find((s) => s.kind === 4 && !s.sup && s.h >= 255)?.name ?? null
-  core.addHere(`{#${name}}`)
+  core.addHere(ds, before)
+}
+
+/** Crystal gives a running total no field object of its own, so a formula that returns it is placed instead. */
+function placeField(name: string) {
+  const made = wrappers(name)[0]
+  if (made) return place(name, `{@${made.name}}`)
+  const base = `rt_${name.replace(/[^A-Za-z0-9_]/g, '_')}`
+  const taken = new Set(state.model.formulas.map((f) => f.name.toLowerCase()))
+  let formula = base
+  for (let i = 2; taken.has(formula.toLowerCase()); i++) formula = `${base}_${i}`
+  place(name, `{@${formula}}`, [{ op: 'formulaAdd', name: formula, text: `{#${name}}` }])
+}
+
+/** The formulas made above go with it; Crystal refuses while a field still shows one. */
+function remove(name: string) {
+  const ops: Op[] = [...wrappers(name).map((f) => ({ op: 'formulaDelete', name: f.name })), { op: 'runningDelete', name }]
+  void slowEdit(ops, () => core.say(`Đã xóa #${name} · Ctrl+Z để lấy lại`))
 }
 
 /** When to add up, or when to start again. */

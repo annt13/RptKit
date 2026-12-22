@@ -191,6 +191,26 @@ for (const f of files) {
       if (!(await refusal([{ op: 'runningDelete', name: 'orca_b' }]))) note('deleted a running total a formula uses', f)
       await reopen('formula guards')
 
+      mark = 'formula field' // the way to place a running total with a number format
+      await edit([{ op: 'runningAdd', name: 'orca_h', ds: a, how: 0 }])
+      const wrap = [{ op: 'formulaAdd', name: 'rt_orca_h', text: '{#orca_h}' }, { op: 'add', sec: detail.name, ds: '{@rt_orca_h}', x: 0, y: 0, w: 900, h: 221 }]
+      const field = (await edit(wrap)).added[0]
+      await edit([{ op: 'set', name: field, props: { fmt: { sys: false, dp: 3 } } }])
+      const kept = (await reopen('formula field')).objects.find((o) => o.name === field)
+      if (kept?.ds !== '{@rt_orca_h}' || kept.fmt?.dp !== 3 || kept.fmt.sys !== false) note('formula field or its format lost', f)
+      if (!(await refusal([{ op: 'runningDelete', name: 'orca_h' }]))) note('deleted a running total a placed formula returns', f)
+      if (!(await refusal([{ op: 'formulaDelete', name: 'rt_orca_h' }, { op: 'runningDelete', name: 'orca_h' }]))) note('deleted a formula that is on the page', f)
+      await edit([{ op: 'delete', name: field }])
+      const gone = await refusal([{ op: 'formulaDelete', name: 'rt_orca_h' }, { op: 'runningDelete', name: 'orca_h' }])
+      if (gone) note(`(formula and running total not deleted together) ${clean(gone)}`, f)
+      else {
+        const after = await reopen('delete formula and running total')
+        if (total(after, 'orca_h') || after.formulas.some((x) => x.name === 'rt_orca_h')) note('formula or running total back after delete', f)
+        await undoTo(1)
+        const back = await reopen('undo of that delete')
+        if (!total(back, 'orca_h') || !back.formulas.some((x) => x.name === 'rt_orca_h')) note('undo of the joint delete', f)
+      }
+
       mark = 'undo all'
       for (let i = 0; i < 40; i++) if (!(await call('undo', { doc: 'a' })).canUndo) break
       if (shape(await call('model', { doc: 'a' })) !== first) note('undo all differs', f)
@@ -212,8 +232,14 @@ for (const f of files) {
         const value = await add(a), key = await add(by.ds)
         const names = []
         for (const [k] of cases) names.push(await add(`{#orca_${k}}`))
+        // The same totals through a formula field, which can be formatted.
+        const fields = []
+        for (const [k] of cases) {
+          await edit([{ op: 'formulaAdd', name: `rtv_${k}`, text: `{#orca_${k}}` }])
+          fields.push(await add(`{@rtv_${k}}`))
+        }
         await call('save', { doc: 'a', path: out })
-        const got = printed(out, [value, key, ...names])
+        const got = printed(out, [value, key, ...names, ...fields])
         if (got && (got.length !== 12 || got.some((r) => r[value] === undefined || r[key] === undefined))) skip(`${got.length} printed records of 12`)
         if (!got || got.length !== 12 || got.some((r) => r[value] === undefined || r[key] === undefined)) unreadable++
         else {
@@ -228,6 +254,8 @@ for (const f of files) {
           cases.forEach(([k, how], i) => {
             const want = expected(rows, how, ...rule[k])
             const have = got.map((r) => parseFloat((r[names[i]] ?? '').replace(/,/g, '') || '0'))
+            const same = (name) => want.every((w, j) => Math.abs(w - parseFloat((got[j][name] ?? '').replace(/,/g, '') || '0')) < 0.006)
+            if (!same(fields[i])) note(`value wrong through a formula: ${k}`, f)
             if (want.every((w, j) => Math.abs(w - have[j]) < 0.006)) right++
             else note(`value wrong: ${k}`, f)
           })
@@ -268,7 +296,7 @@ for (const f of files) {
     mark = 'final save'
     await call('save', { doc: 'a', path: out })
     await call('close', { doc: 'a' })
-    if (!(problems['value wrong'] ?? []).includes(f) && Object.entries(problems).filter(([k]) => !k.startsWith('(')).flatMap(([, v]) => v).filter((x) => x === f).length === 0 && before === 0) ok++
+    if (Object.entries(problems).filter(([k]) => !k.startsWith('(')).flatMap(([, v]) => v).filter((x) => x === f).length === 0 && before === 0) ok++
   } catch (e) { note(`${mark} | ${clean(e.message)}`, f) }
 }
 host.stdin.end()
