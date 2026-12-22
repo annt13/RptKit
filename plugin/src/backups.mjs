@@ -3,6 +3,7 @@
 // handed to Orca is remembered by its hash, and opening one of them finds the same history.
 import { createHash } from 'node:crypto'
 import { mkdir, readFile, readdir, rename, rm, stat, writeFile } from 'node:fs/promises'
+import { homedir } from 'node:os'
 import { join } from 'node:path'
 
 const KEEP = 10
@@ -10,25 +11,34 @@ const REMEMBER = 20000
 
 export const hashOf = (bytes) => createHash('sha256').update(bytes).digest('hex').slice(0, 32)
 
+export const defaultBackupRoot = () => process.env.ORCA_RPT_BACKUPS ?? join(process.env.LOCALAPPDATA ?? homedir(), 'OrcaCrystalReport', 'backups')
+
 export function createBackups(root) {
   const indexFile = join(root, 'index.json')
   let index = null
+  let seen = 0 // when the index file was last read
+  let loading = null
   let writing = Promise.resolve()
 
-  async function load() {
-    if (index) return
+  // The MCP server and the editor's worker share the folder, so another process may have written the index.
+  async function read() {
+    const at = await stat(indexFile).then((s) => s.mtimeMs, () => 0)
+    if (index && at === seen) return
     try {
-      index = new Map(JSON.parse(await readFile(indexFile, 'utf8')))
+      index = new Map([...(index ?? []), ...JSON.parse(await readFile(indexFile, 'utf8'))])
+      seen = at
     } catch {
-      index = new Map()
+      index ??= new Map()
     }
   }
+  const load = () => (loading ??= read().finally(() => (loading = null)))
   function store() {
     writing = writing.then(async () => {
       while (index.size > REMEMBER) index.delete(index.keys().next().value)
       await mkdir(root, { recursive: true })
-      await writeFile(`${indexFile}.new`, JSON.stringify([...index]))
-      await rename(`${indexFile}.new`, indexFile)
+      const next = `${indexFile}.${process.pid}.new`
+      await writeFile(next, JSON.stringify([...index]))
+      await rename(next, indexFile)
     })
     return writing.catch(() => {})
   }

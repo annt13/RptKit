@@ -1,11 +1,12 @@
 import * as React from 'react'
 import { useRef } from 'react'
 import {
-  ArrowLeft, ClipboardPaste, Copy, Eye, FileDown, History, ImagePlus, Keyboard, Minus, Moon, MoveHorizontal, PanelLeft, PanelRight, Redo2, RefreshCw,
+  ArrowLeft, ClipboardPaste, Copy, Eye, FileDown, Files, History, ImagePlus, Keyboard, Minus, Moon, MoveHorizontal, PanelLeft, PanelRight, Redo2, RefreshCw,
   Search, Square, Sun, Type, Undo2
 } from 'lucide-react'
 import { Popover } from 'radix-ui'
 import * as core from '@/core'
+import { openBatch } from '@/lib/batch'
 import { selected, state, type PanelId } from '@/core'
 import { cn } from '@/lib/utils'
 import { Button } from '@/components/ui/button'
@@ -145,7 +146,7 @@ function EditTools() {
       <FitButton />
       <Tool label="Các bản trước khi sửa" onClick={() => core.setTab('backups')} disabled={off}
         variant={core.isOpen('detail') && state.tab === 'backups' ? 'secondary' : 'ghost'}><History /></Tool>
-      <Tool label="Xem bản in với dữ liệu giả" onClick={() => core.openPreview(5)} disabled={off} text={<span className="max-[480px]:hidden">Xem trước</span>} variant="default" className="mx-1 px-2.5"><Eye /></Tool>
+      <Tool label="Xem bản in với dữ liệu giả" onClick={() => core.openPreview(5)} disabled={off} text={<span className="max-[560px]:hidden">Xem trước</span>} variant="default" className="mx-1 px-2.5"><Eye /></Tool>
     </>
   )
 }
@@ -156,6 +157,7 @@ export function Toolbar() {
       <PanelToggle side="left" />
       <Gap />
       {state.preview ? <PreviewTools /> : <EditTools />}
+      {!state.preview && <Tool label="Sửa nhiều file" onClick={openBatch} text={<span className="max-xl:hidden">Sửa nhiều file</span>}><Files /></Tool>}
       {!state.preview && <KeysButton />}
       <ThemeButton />
       <PanelToggle side="right" />
