@@ -1,14 +1,15 @@
 // The editor's state, the design surface and every command. React draws the toolbar and the side
 // panel from `state` and re-renders on `emit()`; the design surface is drawn by hand here, because
 // dragging must not wait for React to compare hundreds of objects.
-import { Report, toBase64, type Model, type Obj, type Op, type Patch, type Section } from './lib/report'
+import { Report, toBase64, type RealRequest, type Printed, type Model, type Obj, type Op, type Patch, type Section } from './lib/report'
 import { BOX, KINDS, LINE, SECTIONS, TWIP, isDrawing, shortName } from './lib/constants'
 
 /** The two side panels: one lists what the report has, the other shows what is chosen. */
 export type PanelId = 'list' | 'detail'
 export type ListTab = 'fields' | 'objects' | 'formulas'
 export type Tab = 'props' | 'data' | 'backups'
-export type Preview = { rows: number; pages: number; replaced: string[] }
+export type DataSource = 'fake' | 'xml' | 'db'
+export type Preview = Printed & { rows: number; source: DataSource }
 
 export const state = {
   model: undefined as unknown as Model,
@@ -19,6 +20,8 @@ export const state = {
   /** Why the report could not be opened. */
   failed: '',
   preview: null as Preview | null,
+  /** The real data source whose settings are open in the preview toolbar. */
+  ask: null as 'xml' | 'db' | null,
   section: null as string | null,
   formula: null as string | null,
   status: 'Đang mở…',
@@ -210,7 +213,7 @@ function offset(name: string) {
 }
 
 function show(m: Model) {
-  if (state.preview) { state.preview = null; view.replaceChildren(paper) }
+  if (state.preview) dropPreview()
   state.model = m
   objects.clear()
   for (const o of m.objects) objects.set(o.name, o)
@@ -864,29 +867,70 @@ export const readOriginal = async () => original.slice(0)
 
 // ---- preview ----
 const PAGE = 1400 // pixels a page is drawn at
+/** What the last real-data preview asked for, so that "Làm mới" asks again. Kept in memory only. */
+let lastReal: RealRequest | null = null
 export async function openPreview(rows: number) {
+  const was = state.status
   say('Đang tạo bản xem trước…')
   try {
-    state.preview = { rows, ...(await report.preview(rows)) }
+    state.preview = { rows, source: 'fake', ...(await report.preview(rows)) }
+    state.ask = null
   } catch (e) {
-    say('')
+    say(was)
     return fail(`Không tạo được bản xem trước.\n${(e as Error).message}`)
   }
+  showPages()
+}
+/** Throws with a message for the form that asked; the preview shown before stays. */
+export async function openReal(request: RealRequest) {
+  const was = state.status
+  say('Đang đọc dữ liệu thật và tạo bản xem trước…')
+  try {
+    const printed = await report.previewReal(request)
+    lastReal = { ...request, logins: undefined } // the worker remembers the passwords
+    state.preview = { rows: state.preview?.rows ?? 5, source: request.source, ...printed }
+    state.ask = null
+  } catch (e) {
+    say(was)
+    throw e
+  }
+  showPages()
+}
+export async function refreshPreview() {
+  const p = state.preview!
+  if (p.source === 'fake' || !lastReal) return openPreview(p.rows)
+  try { await openReal(lastReal) } catch (e) { fail(`Không tạo được bản xem trước.\n${(e as Error).message}`) }
+}
+export const realFile = () => (lastReal?.source === 'xml' ? lastReal.file?.trim().replace(/^"|"$/g, '').split(/[\\/]/).at(-1) : undefined) ?? 'file đã chọn'
+export const sourceText = (s: DataSource) => (s === 'fake' ? 'dữ liệu giả' : s === 'db' ? 'dữ liệu THẬT từ kết nối của report' : `dữ liệu THẬT từ ${realFile()}`)
+
+/** Says what is shown, and everything that is not quite as the report has it. */
+function banner(p: Preview) {
+  const lines = [
+    ...(p.notes ?? []),
+    ...(p.replaced.length ? [`Không chạy được trên máy này nên in tên công thức thay cho giá trị: ${p.replaced.map((n) => '@' + n).join(', ')}.`] : [])
+  ]
+  if (p.source === 'fake' || !lines.length) return []
+  return [h('div', { className: 'note', role: 'note' }, ...lines.map((text) => h('p', {}, text)))]
+}
+function showPages() {
+  const shown = state.preview!
   const seen = new IntersectionObserver((entries) => {
     for (const x of entries) if (x.isIntersecting) { seen.unobserve(x.target); void drawPage(x.target as HTMLCanvasElement) }
   }, { root: view, rootMargin: '600px' })
-  const made = Array.from({ length: Math.min(state.preview.pages, 200) }, (_, i) => {
+  const made = Array.from({ length: Math.min(shown.pages, 200) }, (_, i) => {
     const c = h('canvas', { width: PAGE, height: Math.round(PAGE * 1.414) })
     c.dataset.page = String(i)
     c.setAttribute('aria-label', `Trang ${i + 1}`)
     return c
   })
-  pages.replaceChildren(...made)
+  pages.replaceChildren(...banner(shown), ...made)
   view.replaceChildren(pages)
   view.scrollTop = 0
   sizePages()
   for (const c of made) seen.observe(c)
-  say(`${state.preview.pages} trang · dữ liệu giả`)
+  say(`${shown.pages} trang · ${sourceText(shown.source)}`)
+  emit()
 }
 async function drawPage(canvas: HTMLCanvasElement) {
   try {
@@ -905,10 +949,16 @@ function sizePages() {
   const sheet = sheetWidth()
   pages.querySelectorAll('canvas').forEach((c) => { c.style.width = `${sheet * state.zoom}px` })
 }
-export function closePreview() {
+/** Takes the printed pages away here and in the worker, so real data does not stay around. */
+function dropPreview() {
   state.preview = null
+  state.ask = null
   view.replaceChildren(paper)
   pages.replaceChildren()
+  void report.previewClose().catch(() => {})
+}
+export function closePreview() {
+  dropPreview()
   paintZoom()
   say(`${objects.size} đối tượng`)
 }

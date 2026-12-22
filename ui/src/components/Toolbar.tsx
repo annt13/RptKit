@@ -8,6 +8,7 @@ import { Popover } from 'radix-ui'
 import * as core from '@/core'
 import { selected, state, type PanelId } from '@/core'
 import { cn } from '@/lib/utils'
+import { RealData } from '@/components/RealData'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { NativeSelect } from '@/components/ui/native-select'
@@ -94,16 +95,32 @@ function KeysButton() {
 }
 
 function PreviewTools() {
-  const rows = state.preview!.rows
+  const { rows, source } = state.preview!
+  const real = state.ask ?? (source === 'fake' ? null : source)
+  const hasDb = state.model.data.tables.length > 0 && state.model.data.tables.every((t) => !t.xml)
   return (
     <>
       <Tool label="Quay lại sửa (Esc)" onClick={core.closePreview} text="Quay lại sửa" variant="outline"><ArrowLeft /></Tool>
       <Gap />
-      <NativeSelect title="Số dòng dữ liệu giả" aria-label="Số dòng dữ liệu giả" wrapperClassName="flex-none w-24" key={rows} defaultValue={String(rows)}
-        onChange={(e) => void core.openPreview(+e.target.value)}>
-        {[1, 5, 20, 50, 200].map((n) => <option key={n} value={String(n)}>{n} dòng</option>)}
+      <NativeSelect title="Dữ liệu xem trước" aria-label="Dữ liệu xem trước" wrapperClassName="flex-none w-32" value={real ?? 'fake'}
+        onChange={(e) => {
+          const v = e.target.value as core.DataSource
+          if (v !== 'fake') { state.ask = v; core.emit(); return }
+          state.ask = null
+          if (source !== 'fake') void core.openPreview(rows)
+          else core.emit()
+        }}>
+        <option value="fake">Dữ liệu giả</option>
+        <option value="xml">File XML (thật)</option>
+        {hasDb && <option value="db">Kết nối report (thật)</option>}
       </NativeSelect>
-      <Tool label="Tạo lại" onClick={() => core.openPreview(rows)} text={<span className="max-md:hidden">Làm mới</span>}><RefreshCw /></Tool>
+      {real ? <RealData source={real} /> : (
+        <NativeSelect title="Số dòng dữ liệu giả" aria-label="Số dòng dữ liệu giả" wrapperClassName="flex-none w-24" key={rows} defaultValue={String(rows)}
+          onChange={(e) => void core.openPreview(+e.target.value)}>
+          {[1, 5, 20, 50, 200].map((n) => <option key={n} value={String(n)}>{n} dòng</option>)}
+        </NativeSelect>
+      )}
+      <Tool label="Tạo lại" onClick={core.refreshPreview} text={<span className="max-md:hidden">Làm mới</span>}><RefreshCw /></Tool>
       <Tool label="Lưu bản xem trước" onClick={core.savePdf} disabled={!orca.files} text="Lưu PDF"><FileDown /></Tool>
       <span className="ml-auto" />
       <FitButton />

@@ -14,6 +14,6 @@ $refs += 'Foundation','Storage','Data' | ForEach-Object { "/r:$env:windir\System
 $refs += Get-ChildItem "$gac\GAC_MSIL\System.Runtime\*\System.Runtime.dll","$gac\GAC_MSIL\System.Runtime.InteropServices.WindowsRuntime\*\*.dll" | ForEach-Object { "/r:$($_.FullName)" }
 New-Item -ItemType Directory -Force "$root\bin" | Out-Null
 & "$env:windir\Microsoft.NET\Framework64\v4.0.30319\csc.exe" /nologo /optimize /platform:x64 /target:exe `
-  "/out:$root\bin\rpt-host.exe" /r:System.Web.Extensions.dll $refs "$PSScriptRoot\RptHost.cs" "$PSScriptRoot\Data.cs" "$PSScriptRoot\Preview.cs"
+  "/out:$root\bin\rpt-host.exe" /r:System.Web.Extensions.dll $refs "$PSScriptRoot\*.cs"
 if ($LASTEXITCODE) { throw 'Build failed' }
 "Built $root\bin\rpt-host.exe ($((Get-Item "$root\bin\rpt-host.exe").Length) bytes)"

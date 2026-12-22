@@ -157,13 +157,23 @@ export function BackupsPanel() {
 
 export function PreviewPanel() {
   const { model, preview } = state
+  const { source, replaced, notes } = preview!
+  const fake = source === 'fake'
   return (
     <div className="flex flex-col gap-2 p-3">
-      <Note>Dữ liệu ở đây là giả, không lấy từ database.{model.data.filter || model.data.groupFilter ? ' Điều kiện lọc của report được bỏ qua, vì dữ liệu giả sẽ không khớp.' : ''}</Note>
-      {preview!.replaced.length > 0 && (
+      {fake
+        ? <Note>Dữ liệu ở đây là giả, không lấy từ database.{model.data.filter || model.data.groupFilter ? ' Điều kiện lọc của report được bỏ qua, vì dữ liệu giả sẽ không khớp.' : ''}</Note>
+        : (
+          <>
+            <p className="font-semibold text-warning">Đang xem {core.sourceText(source)}.</p>
+            <Note>Điều kiện lọc, sắp xếp và công thức của report được áp dụng như khi in thật. Dữ liệu không được lưu vào report và bị xóa khi đóng xem trước.</Note>
+            {notes?.map((n) => <Note key={n}>{n}</Note>)}
+          </>
+        )}
+      {replaced.length > 0 && (
         <>
-          <Note>Các công thức sau không chạy được với dữ liệu giả hoặc trên máy này, nên chỉ hiện tên hoặc số 0:</Note>
-          {preview!.replaced.map((n) => <div key={n} className="font-mono">@{n}</div>)}
+          <Note>{fake ? 'Các công thức sau không chạy được với dữ liệu giả hoặc trên máy này, nên chỉ hiện tên hoặc số 0:' : 'Các công thức sau không chạy được trên máy này, nên in tên công thức thay cho giá trị:'}</Note>
+          {replaced.map((n) => <div key={n} className="font-mono">@{n}</div>)}
         </>
       )}
     </div>
