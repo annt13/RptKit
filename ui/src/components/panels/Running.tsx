@@ -117,9 +117,10 @@ function RunningForm({ f }: { f: Form }) {
   )
 }
 
-/** Into the chosen section; with nothing chosen, beside the records it counts. */
+/** Into the chosen section; with nothing chosen, beside the records it counts, when that section has the height:
+ *  an object added to a flat one gets no height, and the report then fails to print. */
 function place(name: string) {
-  if (!state.section && !core.chosen().length) state.section = state.model.sections.find((s) => s.kind === 4 && !s.sup)?.name ?? null
+  if (!state.section && !core.chosen().length) state.section = state.model.sections.find((s) => s.kind === 4 && !s.sup && s.h >= 255)?.name ?? null
   core.addHere(`{#${name}}`)
 }
 
