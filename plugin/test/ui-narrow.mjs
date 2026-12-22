@@ -2,8 +2,8 @@
 // node test/ui-narrow.mjs <copy of a report with a subreport>   Also writes screenshots to the current folder.
 // Needs playwright-core: set UI_DEPS to a folder where it is installed (npm i playwright-core).
 import http from 'node:http'
-import { mkdtempSync } from 'node:fs'
-process.env.ORCA_RPT_BACKUPS = mkdtempSync(process.env.TEMP + '/rptbk-')
+import { mkdtempSync, rmSync } from 'node:fs'
+const B = mkdtempSync(process.env.TEMP + '/rptbk-'); process.env.ORCA_RPT_BACKUPS = B
 import { readFileSync, writeFileSync, copyFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
 const deps = createRequire((process.env.UI_DEPS ?? '.') + '/package.json')
@@ -89,4 +89,4 @@ for (const theme of ['light', 'dark']) {
   await page.setViewportSize({ width: 1280, height: 800 }); await page.waitForTimeout(200)
   await button('Quay lại report chính').click(); await page.waitForTimeout(800)
 }
-await browser.close(); server.close(); await worker.deactivate(); process.exit()
+await browser.close(); server.close(); await worker.deactivate(); rmSync(B, { recursive: true, force: true }); process.exit()
