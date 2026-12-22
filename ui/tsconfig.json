@@ -1,0 +1,17 @@
+{
+  "compilerOptions": {
+    "strict": true,
+    "noEmit": true,
+    "target": "ES2022",
+    "module": "ESNext",
+    "moduleResolution": "Bundler",
+    "jsx": "react-jsx",
+    "lib": ["ES2022", "DOM", "DOM.Iterable"],
+    "isolatedModules": true,
+    "skipLibCheck": true,
+    "paths": { "@/*": ["./src/*"] },
+    "typeRoots": ["../plugin/.orca/types", "node_modules/@types"],
+    "types": ["orca-host", "orca-frame"]
+  },
+  "include": ["src"]
+}

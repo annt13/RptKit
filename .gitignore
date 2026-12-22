@@ -1,0 +1,9 @@
+# Real reports: may hold patient data. Never commit any .rpt.
+/Report/
+/_scratch/
+*.rpt
+
+node_modules/
+# Built from ui/ (npm run build) and plugin/host/ (build.ps1)
+/plugin/dist/
+/plugin/bin/

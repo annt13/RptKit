@@ -1,0 +1,24 @@
+{
+  "manifestVersion": 2,
+  "id": "crystal-report-editor",
+  "name": "Crystal Report Editor",
+  "version": "0.1.0",
+  "description": "Opens and edits SAP Crystal Reports (.rpt) files. Needs Windows and the 64-bit Crystal Reports runtime.",
+  "engines": { "orca": ">=1.4.248" },
+  "execution": "trusted-worker",
+  "pluginApi": 1,
+  "main": "src/worker.mjs",
+  "contributes": {
+    "customEditors": [
+      {
+        "id": "rpt",
+        "title": "Crystal Report",
+        "extensions": [".rpt"],
+        "entry": "editor/main.ts",
+        "contentKind": "bytes",
+        "frame": "isolated"
+      }
+    ]
+  },
+  "capabilities": []
+}
