@@ -166,7 +166,7 @@ async function openBytes(bytes: ArrayBuffer) {
   try {
     const m = await report.open(bytes)
     forgetDrafts()
-    if (!state.model) state.zoom = Math.max(.5, Math.min(1, Math.floor((view.clientWidth - GUTTER - 40) / (m.width / TWIP + sideMargins(m).reduce((x, y) => x + y)) * 20) / 20))
+    if (!state.model) state.zoom = Math.max(.5, Math.min(1, widthZoom(m)))
     show(m)
     say(`${objects.size} đối tượng`)
   } catch (e) {
@@ -237,6 +237,8 @@ export function sectionLabel(s: Section) {
 const GUTTER = 100 // pixels left of the paper for the names of the sections, at any zoom
 /** Left and right page margins in pixels. A subreport has none of its own. */
 const sideMargins = (m: Model) => [m.margins[0], m.margins[2]].map((v) => (m.scope === null ? Math.max(0, v ?? 0) / TWIP : 0)) as [number, number]
+/** The zoom, in steps of 5%, at which the whole width of the page can be seen. */
+const widthZoom = (m: Model) => Math.floor((view.clientWidth - GUTTER - 40) / (m.width / TWIP + sideMargins(m).reduce((x, y) => x + y)) * 20) / 20
 const LABEL = 20
 /** Zooms the paper. The names of the sections stay the same size, so where they fit changes too. */
 function paintZoom() {
@@ -736,7 +738,7 @@ export const duplicate = () => edit(chosen().filter((o) => !isDrawing(o) || o.se
   return { op: 'add', copy: o.name, sec: o.sec, x: p.x, y: p.y }
 }))
 function nudge(dx: number, dy: number) { void edit(setOps(chosen().map((o) => [o, movedTo(o, dx, dy)]))) }
-async function copy(cut = false) {
+export async function copy(cut = false) {
   if (!selected.size) return
   try {
     await report.copy([...selected])
@@ -745,7 +747,7 @@ async function copy(cut = false) {
   } catch (e) { fail(e) }
 }
 /** Into the chosen section, else the section each object came from, made taller when needed. */
-async function paste() {
+export async function paste() {
   if (state.readOnly) return
   try {
     const clips = await report.clipboard()
@@ -785,8 +787,14 @@ export function align(how: 'left' | 'right' | 'top' | 'width' | 'height') {
       : how === 'height' ? { h: Math.min(lead.h, Math.max(15, sectionOf(o.sec)!.h - o.y)) }
       : how === 'top' ? { y: Math.min(lead.y, Math.max(0, sectionOf(o.sec)!.h - o.h)) } : { w: lead.w }])))
 }
-export function setZoom(z: number) {
-  state.zoom = Math.min(3, Math.max(.3, Math.round(z * 10) / 10))
+export const setZoom = (z: number) => zoomTo(Math.round(z * 10) / 10)
+/** Zooms so that the page, or the preview of it, is as wide as the room it has. */
+export function fitWidth() {
+  zoomTo(state.preview ? Math.floor((view.clientWidth - 28) / sheetWidth() * 20) / 20 : widthZoom(state.model))
+  view.scrollLeft = 0
+}
+function zoomTo(z: number) {
+  state.zoom = Math.min(3, Math.max(.3, z))
   sizePages()
   paintZoom()
   emit()
@@ -807,11 +815,11 @@ addEventListener('keydown', (e) => {
   if (ctrl && key === 'f') { e.preventDefault(); refs.find?.focus(); refs.find?.select(); return }
   if (ctrl && e.code === 'Backslash') { e.preventDefault(); if (!e.shiftKey) togglePanel('detail'); else if (!state.preview) togglePanel('list'); return }
   if (typing || !state.model) return
+  // An open menu or pop-up keeps its keys.
+  if (el.closest('[role=menu],[role=dialog]')) return
   if (state.preview) { if (key === 'escape') closePreview(); return }
   // Tabs move between themselves with the arrow keys.
   if (key.startsWith('arrow') && el.closest('[role=tab],[role=tablist]')) return
-  // An open menu keeps its keys.
-  if (el.closest('[role=menu]')) return
   const { readOnly } = state
   const step = e.shiftKey ? 150 : 15
   const act = ctrl && key === 'z' ? (e.shiftKey ? redo : undo)
@@ -891,10 +899,10 @@ async function drawPage(canvas: HTMLCanvasElement) {
     sizePages()
   } catch (e) { fail(e) }
 }
+const sheetWidth = () => (state.model.width + state.model.margins[0]! + state.model.margins[2]!) / TWIP
 function sizePages() {
   if (!state.preview) return
-  const { model } = state
-  const sheet = (model.width + model.margins[0]! + model.margins[2]!) / TWIP
+  const sheet = sheetWidth()
   pages.querySelectorAll('canvas').forEach((c) => { c.style.width = `${sheet * state.zoom}px` })
 }
 export function closePreview() {

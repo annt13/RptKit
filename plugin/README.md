@@ -44,6 +44,9 @@ npm run typecheck    # kiểm tra kiểu, phải ra 0 lỗi
 - Đổi chỗ hai cột: nút mũi tên hai chiều ở thanh trạng thái.
 - Lựa chọn được nhớ cho lần mở sau. Tab hẹp dưới 768px thì cột nằm đè lên trang, mỗi lần một cột.
 
+## Tiện ích trên thanh công cụ
+- Chép, Dán (vào section đang chọn, không thì về section cũ), Vừa chiều rộng trang, bảng Phím tắt, chuyển sáng/tối (chỉ đổi trong editor, nhớ cho lần sau).
+
 ## Tab Dữ liệu
 - **Điều kiện lọc**: lọc dòng và lọc nhóm, có kiểm tra cú pháp. Xem trước bỏ qua điều kiện lọc, vì dữ liệu giả không khớp.
 - **Sắp xếp**: thêm, bỏ, đổi chiều, đổi thứ tự.

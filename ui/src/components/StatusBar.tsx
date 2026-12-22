@@ -1,4 +1,4 @@
-import { ArrowLeftRight, Grid3x3, Moon, Sun, ZoomIn, ZoomOut } from 'lucide-react'
+import { ArrowLeftRight, Grid3x3, ZoomIn, ZoomOut } from 'lucide-react'
 import * as core from '@/core'
 import { state, selected } from '@/core'
 import { Tool, Gap } from '@/components/Toolbar'
@@ -7,7 +7,6 @@ import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip
 
 /** What just happened on the left; how the page is shown on the right. */
 export function StatusBar() {
-  const dark = core.shownTheme() === 'dark'
   const picked = state.preview || !selected.size ? '' : selected.size === 1 ? [...selected][0] : `${selected.size} đối tượng`
   return (
     <footer id="foot" className="flex h-8 shrink-0 items-center gap-1 border-t pr-1.5 pl-3 text-muted-foreground">
@@ -31,7 +30,6 @@ export function StatusBar() {
       <Tool small label="Phóng to (Ctrl+lăn chuột)" onClick={() => core.setZoom(state.zoom + .1)}><ZoomIn /></Tool>
       <Gap />
       <Tool small label="Đổi chỗ hai cột trái và phải" onClick={core.swapPanels}><ArrowLeftRight /></Tool>
-      <Tool small label={dark ? 'Chuyển sang sáng' : 'Chuyển sang tối'} onClick={() => core.setTheme(dark ? 'light' : 'dark')}>{dark ? <Sun /> : <Moon />}</Tool>
     </footer>
   )
 }

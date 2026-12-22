@@ -1,4 +1,4 @@
-// UI test: the light/dark button in the status bar. Works on copies only.
+// UI test: the toolbar's light/dark, copy, paste, fit width and shortcut buttons. Works on copies only.
 // Needs playwright-core: set UI_DEPS to a folder where it is installed (npm i playwright-core).
 import http from 'node:http'
 import { mkdtempSync } from 'node:fs'
@@ -58,4 +58,37 @@ check('choice kept after reopening', (await page.evaluate(() => document.documen
 await sw.click(); await page.waitForTimeout(150)
 check('and back to light', (await page.evaluate(() => document.documentElement.dataset.theme)) === 'light' && (await bg()) === light, await bg())
 await page.screenshot({ path: 't-light.png' })
+const button = (name) => page.getByRole('button', { name, exact: true })
+check('light/dark is on the toolbar', await page.locator('#bar').getByRole('button', { name: 'Chuyển sang tối' }).count() === 1)
+check('nothing to copy yet', await button('Chép (Ctrl+C)').isDisabled())
+await page.evaluate(() => { const o = [...document.querySelectorAll('.o:not(.locked):not(.k3):not(.k4)')].find((e) => { const r = e.getBoundingClientRect(); return r.width && document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2) === e }); o.id = 'pick' })
+await page.locator('#pick').click()
+const count = await page.locator('.o').count()
+await button('Chép (Ctrl+C)').click(); await page.waitForFunction(() => document.querySelector('#status').textContent.startsWith('Đã chép'))
+await button('Dán (Ctrl+V)').click()
+await page.waitForFunction((n) => document.querySelectorAll('.o').length > n, count, { timeout: 8000 }).catch(() => {})
+check('copy and paste add one object', await page.locator('.o').count() === count + 1, [count, await page.locator('.o').count(), await page.locator('#toast').textContent()])
+await button('Phím tắt').click(); await page.waitForTimeout(250)
+check('shortcuts shown', await page.getByRole('dialog', { name: 'Phím tắt' }).isVisible())
+await page.screenshot({ path: 't-keys.png' })
+await page.keyboard.press('Escape'); await page.waitForTimeout(250)
+check('Esc closes them and keeps the selection', await page.getByRole('dialog').count() === 0 && await page.locator('.o.sel').count() === 1)
+// Fit: the paper fills the room to within a step of 5%, without a sideways scrollbar.
+const fits = (sel) => page.evaluate((s) => { const v = document.querySelector('#view'), r = document.querySelector(s).getBoundingClientRect(), b = v.getBoundingClientRect(); return [r.right <= b.left + v.clientWidth, v.scrollWidth <= v.clientWidth, r.right > b.left + v.clientWidth * .85] }, sel)
+await button('Cột Field').click(); await button('Cột Thuộc tính').click()
+await button('Vừa chiều rộng trang').click(); await page.waitForTimeout(200)
+check('page fits the width', (await fits('.sheet')).every(Boolean), await fits('.sheet'))
+await page.screenshot({ path: 't-fit.png' })
+await button('Xem bản in với dữ liệu giả').click(); await page.waitForSelector('canvas[data-drawn]', { timeout: 25000 })
+await button('Vừa chiều rộng trang').click(); await page.waitForTimeout(200)
+check('preview fits the width', (await fits('#pages canvas')).every(Boolean), await fits('#pages canvas'))
+await sw.click(); await page.waitForTimeout(150)
+check('light/dark works in the preview', (await page.evaluate(() => document.documentElement.dataset.theme)) === 'dark')
+await page.screenshot({ path: 't-preview.png' })
+await page.keyboard.press('Escape')
+for (const width of [768, 500]) {
+  await page.setViewportSize({ width, height: 800 }); await page.waitForTimeout(200)
+  check(`toolbar fits in ${width}px`, await page.evaluate(() => { const e = document.querySelector('#bar'); return e.scrollWidth <= e.clientWidth && e.offsetHeight <= 41 }))
+  await page.screenshot({ path: `t-${width}.png` })
+}
 await browser.close(); server.close(); await worker.deactivate(); process.exit()

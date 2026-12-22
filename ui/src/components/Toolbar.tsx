@@ -1,10 +1,12 @@
 import * as React from 'react'
 import { useRef } from 'react'
 import {
-  ArrowLeft, Eye, FileDown, History, ImagePlus, Minus, PanelLeft, PanelRight, Redo2, RefreshCw, Search, Square, Type, Undo2
+  ArrowLeft, ClipboardPaste, Copy, Eye, FileDown, History, ImagePlus, Keyboard, Minus, Moon, MoveHorizontal, PanelLeft, PanelRight, Redo2, RefreshCw,
+  Search, Square, Sun, Type, Undo2
 } from 'lucide-react'
+import { Popover } from 'radix-ui'
 import * as core from '@/core'
-import { state, type PanelId } from '@/core'
+import { selected, state, type PanelId } from '@/core'
 import { cn } from '@/lib/utils'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
@@ -53,6 +55,44 @@ function PanelToggle({ side }: { side: 'left' | 'right' }) {
   )
 }
 
+/** Light or dark for this editor alone; Orca keeps its own. */
+function ThemeButton() {
+  const dark = core.shownTheme() === 'dark'
+  return <Tool label={dark ? 'Chuyển sang sáng' : 'Chuyển sang tối'} onClick={() => core.setTheme(dark ? 'light' : 'dark')}>{dark ? <Sun /> : <Moon />}</Tool>
+}
+const FitButton = () => <Tool label="Vừa chiều rộng trang" onClick={core.fitWidth} disabled={!state.model} className="max-md:hidden"><MoveHorizontal /></Tool>
+
+const KEYS: [string, string][] = [
+  ['Lưu', 'Ctrl+S'], ['Hoàn tác / Làm lại', 'Ctrl+Z / Ctrl+Y'],
+  ['Chép / Cắt / Dán', 'Ctrl+C / X / V'], ['Nhân đôi', 'Ctrl+D'], ['Xóa', 'Delete'],
+  ['Chọn tất cả', 'Ctrl+A'], ['Chọn thêm', 'Shift hoặc Ctrl+bấm'], ['Bỏ chọn', 'Esc'],
+  ['Sửa chữ', 'F2 hoặc bấm đúp'], ['Nhích / nhích xa', 'Mũi tên / Shift+mũi tên'], ['Tắt bám lưới tạm thời', 'Giữ Alt khi kéo'],
+  ['Tìm', 'Ctrl+F'], ['Phóng to, thu nhỏ', 'Ctrl+lăn chuột'], ['Cột Field', 'Ctrl+Shift+\\'], ['Cột Thuộc tính', 'Ctrl+\\']
+]
+function KeysButton() {
+  return (
+    <Popover.Root>
+      <Tooltip>
+        <TooltipTrigger asChild>
+          <span className="inline-flex shrink-0 max-md:hidden">
+            <Popover.Trigger asChild><Button variant="ghost" size="icon" aria-label="Phím tắt" className="[&_svg:not([class*='size-'])]:size-4"><Keyboard /></Button></Popover.Trigger>
+          </span>
+        </TooltipTrigger>
+        <TooltipContent>Phím tắt</TooltipContent>
+      </Tooltip>
+      <Popover.Portal>
+        <Popover.Content align="end" sideOffset={4} collisionPadding={8} aria-label="Phím tắt"
+          className="z-50 max-h-(--radix-popover-content-available-height) w-80 overflow-auto rounded-lg border bg-popover p-3 text-xs text-popover-foreground shadow-md outline-none animate-in fade-in-0 zoom-in-95">
+          <h3 className="mb-1.5 font-semibold">Phím tắt</h3>
+          <dl className="grid grid-cols-[1fr_auto] gap-x-4 gap-y-1.5">
+            {KEYS.map(([what, keys]) => <React.Fragment key={what}><dt className="text-muted-foreground">{what}</dt><dd className="text-right">{keys}</dd></React.Fragment>)}
+          </dl>
+        </Popover.Content>
+      </Popover.Portal>
+    </Popover.Root>
+  )
+}
+
 function PreviewTools() {
   const rows = state.preview!.rows
   return (
@@ -66,6 +106,7 @@ function PreviewTools() {
       <Tool label="Tạo lại" onClick={() => core.openPreview(rows)} text={<span className="max-md:hidden">Làm mới</span>}><RefreshCw /></Tool>
       <Tool label="Lưu bản xem trước" onClick={core.savePdf} disabled={!orca.files} text="Lưu PDF"><FileDown /></Tool>
       <span className="ml-auto" />
+      <FitButton />
     </>
   )
 }
@@ -86,6 +127,9 @@ function EditTools() {
       <Tool label="Hoàn tác (Ctrl+Z)" onClick={core.undo} disabled={readOnly || !model?.canUndo}><Undo2 /></Tool>
       <Tool label="Làm lại (Ctrl+Y)" onClick={core.redo} disabled={readOnly || !model?.canRedo}><Redo2 /></Tool>
       <Gap />
+      <Tool label="Chép (Ctrl+C)" onClick={() => core.copy()} disabled={off || !selected.size} className="max-md:hidden"><Copy /></Tool>
+      <Tool label="Dán (Ctrl+V)" onClick={core.paste} disabled={off || readOnly} className="max-md:hidden"><ClipboardPaste /></Tool>
+      <span className="flex items-center max-md:hidden"><Gap /></span>
       <Tool label="Thêm text" onClick={() => core.addHere()} disabled={off || readOnly}><Type /></Tool>
       <Tool label="Thêm đường kẻ" onClick={() => core.addShape('line')} disabled={off || readOnly}><Minus /></Tool>
       <Tool label="Thêm khung" onClick={() => core.addShape('box')} disabled={off || readOnly}><Square /></Tool>
@@ -98,6 +142,7 @@ function EditTools() {
           onInput={core.resetFind}
           onKeyDown={(e) => { if (e.key === 'Enter') core.findNext(e.currentTarget.value, e.shiftKey) }} />
       </div>
+      <FitButton />
       <Tool label="Các bản trước khi sửa" onClick={() => core.setTab('backups')} disabled={off}
         variant={core.isOpen('detail') && state.tab === 'backups' ? 'secondary' : 'ghost'}><History /></Tool>
       <Tool label="Xem bản in với dữ liệu giả" onClick={() => core.openPreview(5)} disabled={off} text={<span className="max-[480px]:hidden">Xem trước</span>} variant="default" className="mx-1 px-2.5"><Eye /></Tool>
@@ -111,6 +156,8 @@ export function Toolbar() {
       <PanelToggle side="left" />
       <Gap />
       {state.preview ? <PreviewTools /> : <EditTools />}
+      {!state.preview && <KeysButton />}
+      <ThemeButton />
       <PanelToggle side="right" />
     </header>
   )
