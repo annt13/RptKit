@@ -8,7 +8,13 @@ RptKit không phải sản phẩm của SAP và không liên kết với SAP. Cr
 
 Trong các lệnh dưới đây, `<repo>` là thư mục bạn tải mã nguồn này về.
 
-## Cài
+## Cài từ GitHub
+```
+orca plugin install annt13/RptKit
+```
+Orca in ra quyền plugin cần và lệnh kèm `--approve`. Đọc rồi chạy lệnh đó.
+
+## Cài từ mã nguồn
 ```
 orca plugin dev load <repo>\plugin
 ```
