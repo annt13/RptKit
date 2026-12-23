@@ -145,9 +145,14 @@ partial class Doc {
   }
 
   /** The columns of a table in the database, or null when it has none of that name. */
-  static Dictionary<string, Type> Columns(DbConnection c, string table) {
-    if (table.IndexOfAny(new[] { '[', ']', '"' }) >= 0) return null;
-    foreach (var quoted in new[] { "[" + table + "]", "\"" + table + "\"" }) {
+  static Dictionary<string, Type> Columns(DbConnection c, string qualified, string name) {
+    // The table's own name may hold dots, so only what precedes it is split.
+    var parts = qualified == name ? new List<string>() : qualified.Substring(0, qualified.Length - name.Length - 1).Split('.').Select(Unquoted).ToList();
+    parts.Add(name);
+    if (parts.Any(x => x.IndexOfAny(new[] { '[', ']', '"' }) >= 0)) return null;
+    // An empty part (database..table) stays empty, unquoted.
+    Func<string, string, string> quote = (open, close) => string.Join(".", parts.Select(x => x == "" ? "" : open + x + close));
+    foreach (var quoted in new[] { quote("[", "]"), quote("\"", "\"") }) {
       try {
         using (var cmd = c.CreateCommand()) {
           cmd.CommandText = "SELECT * FROM " + quoted + " WHERE 1=0";
@@ -178,14 +183,36 @@ partial class Doc {
     return "số";
   }
 
+  /**
+   * The name a table is asked for after a change of server, database or login: its database and schema
+   * stay, so it is never quietly read from another schema that has a table of the same name. A database
+   * named in it follows the change. Access and Excel (`schemas` false) have no such parts.
+   */
+  public static string Qualified(string qualified, string name, string oldDatabase, string newDatabase, bool schemas) {
+    if (!schemas || qualified == null || !qualified.EndsWith("." + name, StringComparison.OrdinalIgnoreCase)) return name;
+    var parts = qualified.Substring(0, qualified.Length - name.Length - 1).Split('.');
+    if (parts.Length == 2 && newDatabase != "" && string.Equals(Unquoted(parts[0]), oldDatabase, StringComparison.OrdinalIgnoreCase)) parts[0] = newDatabase;
+    return string.Join(".", parts) + "." + name;
+  }
+  static string Unquoted(string part) { return part.Trim('[', ']', '"', '`'); }
+  static bool HasSchemas(DbConnection c) {
+    var odbc = c as OdbcConnection;
+    var driver = odbc != null ? odbc.Driver : ((OleDbConnection)c).Provider;
+    return !Regex.IsMatch(driver ?? "", "ACEODBC|odbcjt32|Jet\\.|\\.ACE\\.", RegexOptions.IgnoreCase);
+  }
+
   /// Opens the database and compares it with the tables before anything in the report changes.
-  static void RequireMatch(Target target, List<Place> places) {
+  /// Returns the name to use for each table.
+  List<string> RequireMatch(Target target, List<Place> places) {
     var problems = new List<string>();
+    var names = new List<string>();
     try {
       using (var c = Connect(target))
         foreach (var p in places) {
-          var columns = Columns(c, p.Name);
-          if (columns == null) { problems.Add("Không có bảng " + Label(p) + " (hoặc không được đọc bảng này)."); continue; }
+          var qualified = Qualified(p.Table.QualifiedName, p.Name, (string)Connection(p.Table)["database"], target.Database, HasSchemas(c));
+          names.Add(qualified);
+          var columns = Columns(c, qualified, p.Name);
+          if (columns == null) { problems.Add("Không có bảng " + (qualified == p.Name ? "" : qualified + ": ") + Label(p) + " (hoặc không được đọc bảng này)."); continue; }
           var missing = new List<string>();
           var different = new List<string>();
           foreach (ISCRField f in p.Table.DataFields) {
@@ -200,6 +227,7 @@ partial class Doc {
       throw new Exception("Không kết nối được: " + Scrub(e.Message, target.Password));
     }
     if (problems.Count > 0) throw new Exception(string.Join("\n", problems.Take(6)) + (problems.Count > 6 ? "\n… và " + (problems.Count - 6) + " lỗi khác" : ""));
+    return names;
   }
   static string Scrub(string message, string password) {
     message = HidePasswords(message);
@@ -247,10 +275,11 @@ partial class Doc {
   Step PlanConnect(Dict op, Touched touched) {
     var target = ReadTarget(op);
     var places = Chosen(op);
-    RequireMatch(target, places);
+    var names = RequireMatch(target, places);
     var step = Structural(touched, true, () => {
       try {
-        foreach (var p in places) {
+        for (var i = 0; i < places.Count; i++) {
+          var p = places[i];
           var old = Live(p);
           var next = old.Clone(true);
           var c = next.ConnectionInfo;
@@ -258,7 +287,7 @@ partial class Doc {
           c.Kind = CrConnectionInfoKindEnum.crConnectionInfoKindCRQE;
           c.UserName = target.User;
           c.Password = target.Password;
-          next.QualifiedName = next.Name;
+          next.QualifiedName = names[i];
           Controller(p.Sub).SetTableLocation(old, next);
         }
         connected = (string)Connection(Live(places[0]))["key"];
@@ -277,8 +306,9 @@ partial class Doc {
     var from = (string)request["source"];
     var passwords = new List<string>();
     List<Source> sources;
+    string computed; // everything something is worked out from
     var doc = new Doc(path);
-    try { sources = doc.Sources(); } finally { doc.Close(); }
+    try { sources = doc.Sources(); computed = doc.computedFrom; } finally { doc.Close(); }
 
     var report = new ReportDocument();
     try {
@@ -308,7 +338,7 @@ partial class Doc {
               using (var f = File.Create((string)request["csv"])) s.CopyTo(f);
             } catch (Exception) { info["csvFailed"] = true; }
         } catch (EmptyException) { throw; } catch (Exception e) {
-          if (attempt >= 40 || !ReplaceUnavailable(all, e, replaced)) throw new Exception(Failure(e));
+          if (attempt >= 40 || !ReplaceUnavailable(all, e, replaced, computed)) throw new Exception(Failure(e));
         }
       info["replaced"] = replaced;
       if (all.Count > 1 && Count(report) == 0) notes.Add(rows == 0 ? "Report chính không có dòng nào." : "Không còn dòng nào sau khi lọc ở report chính.");
@@ -334,6 +364,7 @@ partial class Doc {
     public Dict Connection;
     public HashSet<string> Needed; // columns something on the report reads
   }
+  string computedFrom = "";
   /** Read on a document of its own: the RAS calls here can leave the engine unable to answer. */
   List<Source> Sources() {
     var names = new List<string> { null };
@@ -342,6 +373,7 @@ partial class Doc {
     foreach (var sub in names) {
       Use(sub);
       var usage = Usage();
+      foreach (Dict p in FieldPlaces()) if ((bool)p["computes"]) computedFrom += (string)p["text"] + "\n";
       var links = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
       foreach (ISCRTableLink l in db.Database.TableLinks) {
         foreach (var f in l.SourceFieldNames.Cast<string>()) links.Add(l.SourceTableAlias + "." + f);
@@ -457,13 +489,15 @@ partial class Doc {
 
   /// A formula that does not compile on this machine (a missing UFL, say) can show its name instead,
   /// but only when nothing computes with it; the editor lists every one that was replaced.
-  static bool ReplaceUnavailable(List<ReportDocument> all, Exception e, List<string> replaced) {
+  static bool ReplaceUnavailable(List<ReportDocument> all, Exception e, List<string> replaced, string computed) {
     while (e.InnerException != null) e = e.InnerException;
     var m = Regex.Match(e.Message, @"Error in formula\s+<?(.+?)>?\s*[:.]", RegexOptions.IgnoreCase);
     if (!m.Success) return false;
     var name = m.Groups[1].Value.Trim().TrimStart('@');
     if (replaced.Contains(name)) return false;
     var form = "{@" + name + "}";
+    // Running totals, hide and format conditions, links: a made-up value there changes what prints.
+    if (Names(computed, form)) return false;
     var done = false;
     foreach (var r in all) {
       var def = r.DataDefinition;

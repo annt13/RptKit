@@ -444,6 +444,7 @@ function ConnectForm({ tables, subs, done }: { tables: Table[]; subs: boolean; d
       )}
       {subs && !alias && <Check text="Cả bảng cùng kết nối trong subreport" value={all} set={setAll} />}
       <Note>Mật khẩu chỉ giữ trong bộ nhớ, không lưu vào report.</Note>
+      <Note className="text-warning">Chưa thử với SQL Server thật. Bảng giữ nguyên database và schema đang ghi (database đổi theo ô trên); hãy xem bản in với dữ liệu thật để kiểm tra trước khi dùng.</Note>
       <Line>
         <Btn size="xs" variant="default" label="Thử kết nối và đổi" onClick={apply} disabled={state.readOnly} />
         <Btn size="xs" variant="ghost" label="Hủy đổi kết nối" onClick={done}>Hủy</Btn>

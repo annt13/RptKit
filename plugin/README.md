@@ -104,7 +104,7 @@ Hoặc trong `.mcp.json`: `{ "mcpServers": { "crystal-reports": { "command": "no
 - Không xóa được nhóm có subreport ở vùng đầu/cuối nhóm (SDK sập khi gỡ subreport).
 - Không đổi tên được parameter. Khoảng giá trị chọn sẵn, nhóm theo khoảng tự đặt: chỉ xem, sửa bằng Designer.
 - Đổi schema cần file có thật trên máy này và đủ các cột đang dùng (chuyển từ SQL/ODBC về XML cần đủ mọi cột). Sửa hàng loạt và MCP không đổi schema của report đang dùng kết nối database.
-- Chưa thử với SQL Server thật: OLE DB và ODBC mới thử qua Access. Bảng là câu lệnh SQL hay stored procedure thì không đổi kết nối được. Chuỗi kết nối chứa UID/PWD bị từ chối vì được lưu trong report.
+- Chưa thử với SQL Server thật: OLE DB và ODBC mới thử qua Access. Khi chỉ đổi server, database hay đăng nhập, bảng giữ nguyên database và schema đã ghi trong report (database trùng tên cũ thì đổi theo); Access và Excel không có schema nên dùng tên bảng. Quy tắc này mới được thử riêng, chưa chạy trên SQL Server. Bảng là câu lệnh SQL hay stored procedure thì không đổi kết nối được. Chuỗi kết nối chứa UID/PWD bị từ chối vì được lưu trong report.
 - Thiết lập trang không đổi được trong subreport. Đổi khổ có sẵn hoặc hướng giấy làm Crystal bỏ máy in đã nhớ (hoàn tác lấy lại được). Khổ do driver máy in quy định có thể khác giữa các máy.
 - Một số tiêu đề cột cũ Crystal từ chối mọi thay đổi ("The report field type is not valid").
 - Sửa nhiều file: khoảng 0,3–1 giây mỗi file; tìm–thay không khớp chữ mã TCVN3/VNI; công thức vốn đã lỗi không sửa được; MCP chưa chép/dán giữa report.

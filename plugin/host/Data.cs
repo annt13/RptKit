@@ -623,6 +623,7 @@ partial class Doc {
           next.ConnectionInfo.Attributes = Attributes("crdb_adoplus.dll", "ADO.NET (XML)", bag, "", false);
           next.ConnectionInfo.UserName = "";
           next.ConnectionInfo.Password = "";
+          next.QualifiedName = next.Name; // a file has no database or schema
         }
         if (next.Name != pair.Value) { next.Name = pair.Value; next.QualifiedName = pair.Value; }
         Controller(pair.Key.Sub).SetTableLocation(old, next);

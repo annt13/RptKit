@@ -1,7 +1,7 @@
 // Regression tests for the findings of the review of the merged branch. Works on copies only.
-// node test/review.mjs <folder of reports> [section ...]   Sections: b1 s1 s2 s3 m1 m2 m3 m4 m5 m6 m8 m9
+// node test/review.mjs <folder of reports> [section ...]   Sections: b1 s1 s2 s3 s6 m1 m2 m3 m4 m5 m6 m8 m9
 // INSPECT=<rpt-host.exe> reads reports back with that build, so that this file can also judge an older one.
-import { spawn } from 'node:child_process'
+import { execFileSync, spawn } from 'node:child_process'
 import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
 import fsp from 'node:fs/promises'
 import { syncBuiltinESMExports } from 'node:module'
@@ -303,6 +303,26 @@ const sections = {
     const message = await session.verified().then(() => '', (e) => e.message)
     session.workspace.remove()
     check('verification errors hide the server and user', /Logon failed/.test(message) && !/db-secret-01|admin9/.test(message), message)
+  },
+
+  /** S6: the rule for a table's database and schema (qualify.cs); there is no SQL Server to try it on. */
+  async s6() {
+    const root = fileURLToPath(new URL('..', import.meta.url)), exe = join(work, 'qualify.exe')
+    const build = readFileSync(join(root, 'host', 'build.ps1'), 'utf8')
+    const gac = join(process.env.windir, 'Microsoft.NET', 'assembly')
+    // The same references as the host: it is compiled in whole, with the test as the entry point.
+    const names = [...build.match(/\$refs = ([\s\S]*?)\|/)[1].matchAll(/'([\w.]+)'/g)].map((m) => m[1])
+    const dll = (name) => ['GAC_64', 'GAC_MSIL'].flatMap((g) => {
+      const at = join(gac, g, name)
+      return existsSync(at) ? readdirSync(at).map((v) => join(at, v, `${name}.dll`)).filter(existsSync) : []
+    })[0]
+    const refs = [...names.map(dll), ...['Foundation', 'Storage', 'Data'].map((n) => join(process.env.windir, 'System32', 'WinMetadata', `Windows.${n}.winmd`)),
+      dll('System.Runtime'), dll('System.Runtime.InteropServices.WindowsRuntime')]
+    execFileSync(join(process.env.windir, 'Microsoft.NET', 'Framework64', 'v4.0.30319', 'csc.exe'),
+      ['/nologo', '/platform:x64', '/target:exe', '/main:QualifyTest', `/out:${exe}`, '/r:System.Web.Extensions.dll', ...refs.map((r) => `/r:${r}`), join(root, 'host', '*.cs'), join(root, 'test', 'qualify.cs')], { stdio: 'pipe' })
+    let out
+    try { out = execFileSync(exe, { encoding: 'utf8' }) } catch (e) { out = e.stdout || e.message }
+    check('database and schema are kept, and dropped only where there are none', out.trim() === 'all kept', out)
   },
 
   /** B1: a batch font or size change touches only the runs that match, and says so. */
