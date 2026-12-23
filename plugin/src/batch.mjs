@@ -1,9 +1,9 @@
 // The same changes over many report files: dry run, apply with backups, and restore of a whole batch.
 // Every file goes through Session, so it is either replaced by a verified copy or not touched.
 import { randomUUID } from 'node:crypto'
-import { mkdir, readFile, readdir, writeFile, rename } from 'node:fs/promises'
+import { mkdir, readFile, readdir, writeFile } from 'node:fs/promises'
 import { join, relative } from 'node:path'
-import { createBackups, defaultBackupRoot, hashOf } from './backups.mjs'
+import { createBackups, defaultBackupRoot, hashOf, renameRetry } from './backups.mjs'
 import { Session, createWorkspace, isReadOnly, replaceFile } from './session.mjs'
 import { createUnsaved } from './unsaved.mjs'
 
@@ -293,7 +293,8 @@ export async function changeReport(path, { host, workspace, backups, changes, co
     }
     const bytes = await session.verified()
     row.status = 'change'
-    if (write) await write(session, bytes)
+    const warning = write && (await write(session, bytes))
+    if (warning) row.notes.push(warning)
     return row
   } catch (e) {
     return { ...row, status: 'error', notes: [e.message, ...row.notes] }
@@ -374,22 +375,25 @@ export function createBatch({ root = defaultBackupRoot(), hosts = 2, allow = asy
   }
   let writing = Promise.resolve()
   function store(manifest) {
-    writing = writing.then(async () => {
+    // Not chained on a failure: one bad write must not fail every file after it.
+    writing = writing.catch(() => {}).then(async () => {
       const file = manifestPath(manifest.id)
       await mkdir(join(batches, manifest.id), { recursive: true })
       await writeFile(`${file}.new`, JSON.stringify(manifest))
-      await rename(`${file}.new`, file)
+      await renameRetry(`${file}.new`, file)
     })
     return writing
   }
 
   /** Writes the changes of a dry run. `only`: paths to limit it to. */
-  async function apply(plan, { only, signal, onRow = () => {}, onTotal = () => {} } = {}) {
+  async function apply(plan, { only, signal, onRow = () => {}, onTotal = () => {}, onBatch = () => {} } = {}) {
     const chosen = plan.rows.filter((r) => r.status === 'change' && (!only || only.includes(r.path)))
     if (!chosen.length) throw new Error('Không có file nào để sửa.')
     const stamp = new Date().toISOString().replace(/\D/g, '').slice(0, 14)
     const manifest = { id: `${stamp}-${randomUUID().slice(0, 8)}`, at: Date.now(), folder: plan.folder, changes: plan.changes, files: [] }
     await store(manifest)
+    // Told before the first file, so that a run which fails later can still be undone.
+    onBatch(manifest.id)
     onTotal(chosen.length)
     const rows = []
     await run(chosen, signal, async (planned, i, host, workspace) => {
@@ -399,10 +403,16 @@ export function createBatch({ root = defaultBackupRoot(), hosts = 2, allow = asy
         await writeFile(join(batches, manifest.id, entry.copy), session.original, { flag: 'wx' })
         manifest.files.push(entry)
         // Recorded before the file changes, so that a crash in between can still be restored.
-        await store(manifest)
-        await session.commit(bytes)
+        try {
+          await store(manifest)
+          await session.commit(bytes)
+        } catch (e) {
+          manifest.files.splice(manifest.files.indexOf(entry), 1) // the file was not touched
+          throw e
+        }
         entry.done = true
-        await store(manifest)
+        // The file is replaced now: nothing after this may report it as failed.
+        return store(manifest).then(() => undefined, (e) => `Đã sửa file, nhưng không cập nhật được nhật ký (${e.code ?? e.message}). Vẫn khôi phục được.`)
       })) }
       if (row.status === 'change') row.status = 'done'
       else if (row.status === 'nochange' || row.status === 'filtered') row.status = 'skip'
@@ -434,7 +444,8 @@ export function createBatch({ root = defaultBackupRoot(), hosts = 2, allow = asy
           const original = await readFile(join(batches, id, entry.copy))
           if (hashOf(original) !== entry.before) throw new Error('Bản sao lưu bị hỏng.')
           await replaceFile(entry.path, original, now)
-          await shared.link(await shared.keep(original), original)
+          // Restored already; only the editor's history of it would be missing.
+          await shared.keep(original).then((h) => shared.link(h, original)).catch(() => row.notes.push('Đã khôi phục, nhưng không ghi được lịch sử sao lưu.'))
         }
       } catch (e) {
         row.status = 'error'

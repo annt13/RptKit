@@ -1,12 +1,15 @@
 // Regression tests for the findings of the review of the merged branch. Works on copies only.
-// node test/review.mjs <folder of reports> [section ...]   Sections: b1 s1 s2
+// node test/review.mjs <folder of reports> [section ...]   Sections: b1 s1 s2 s3
 // INSPECT=<rpt-host.exe> reads reports back with that build, so that this file can also judge an older one.
 import { spawn } from 'node:child_process'
-import { copyFileSync, mkdirSync, mkdtempSync, rmSync } from 'node:fs'
+import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync } from 'node:fs'
+import fsp from 'node:fs/promises'
+import { syncBuiltinESMExports } from 'node:module'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { createInterface } from 'node:readline'
 import { fileURLToPath } from 'node:url'
+import { createBackups } from '../src/backups.mjs'
 import { createBatch } from '../src/batch.mjs'
 import { Session, createWorkspace } from '../src/session.mjs'
 
@@ -112,6 +115,55 @@ const sections = {
     await uses('a sort', (s, m, ds) => s.edit([{ op: 'sorts', list: [{ ds, dir: 0 }] }]))
     await uses('a section condition', (s, m, ds) => s.edit([{ op: 'section', name: m.sections[0].name, csup: `IsNull(${ds})` }]))
     await uses('a running total', (s, m, ds) => s.edit([{ op: 'runningAdd', name: 'rvTest', ds, how: 9 }]))
+  },
+
+  /** S3: a rename that Windows refuses must not fail the run, or call a replaced file a failure. */
+  async s3() {
+    const rename = fsp.rename
+    /** Refuses renames onto `name` while `refuse` says so. */
+    const failing = (name, refuse) => {
+      let n = 0
+      fsp.rename = async (from, to) => {
+        if (String(to).endsWith(name) && refuse(++n)) throw Object.assign(new Error('EPERM: injected'), { code: 'EPERM' })
+        return rename(from, to)
+      }
+      syncBuiltinESMExports()
+    }
+    const six = (name) => {
+      const dir = copies(name)
+      for (let i = 1; i <= 6; i++) copyFileSync(join(reports, 'BaoCaoI.rpt'), join(dir, `r${i}.rpt`))
+      return dir
+    }
+    const bytes = (dir) => readdirSync(dir).filter((f) => f.endsWith('.rpt')).map((f) => readFileSync(join(dir, f)))
+    const run = async (name, refuse) => {
+      const dir = six(name), engine = batch(name), was = bytes(dir)
+      const plan = await engine.dryRun({ folder: dir, changes: [{ type: 'props', match: '*', set: { sup: true } }] })
+      let id
+      failing('manifest.json', refuse)
+      let result
+      try { result = await engine.apply(plan, { onBatch: (b) => (id = b) }) } finally { failing('nothing', () => false) }
+      const changed = bytes(dir).map((b, i) => !b.equals(was[i]))
+      return { dir, engine, was, changed, rows: result.rows, id: result.id ?? id }
+    }
+    const once = await run('once', (n) => n === 3)
+    check('one refused rename: every file is done', once.rows.every((r) => r.status === 'done') && once.changed.every(Boolean), once.rows.map((r) => [r.status, r.notes[0]]))
+
+    // Refused for good after the first file is recorded: that file is replaced, the rest cannot be recorded.
+    const stuck = await run('stuck', (n) => n > 2)
+    const truthful = stuck.rows.every((r, i) => (r.status === 'done') === stuck.changed[i])
+    check('refused for good: a replaced file is never reported as failed', truthful && stuck.changed.some(Boolean), stuck.rows.map((r, i) => [r.status, stuck.changed[i], r.notes[0]]))
+    await stuck.engine.restore(stuck.id)
+    check('and the batch can still be restored', bytes(stuck.dir).every((b, i) => b.equals(stuck.was[i])))
+
+    const root = join(work, 'index', 'backups'), backups = createBackups(root)
+    failing('index.json', (n) => n <= 6)
+    const first = await backups.keep(Buffer.from('one')).then(() => 'kept', () => 'refused')
+    await backups.keep(Buffer.from('two')).catch(() => {})
+    failing('nothing', () => false)
+    check('a failed index write is reported', first === 'refused', first)
+    let index = ''
+    try { index = readFileSync(join(root, 'index.json'), 'utf8') } catch {}
+    check('and the next one still writes the index', JSON.parse(index || '[]').length === 2, index)
   },
 
   /** B1: a batch font or size change touches only the runs that match, and says so. */

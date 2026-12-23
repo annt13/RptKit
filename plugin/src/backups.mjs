@@ -11,6 +11,18 @@ const REMEMBER = 20000
 
 export const hashOf = (bytes) => createHash('sha256').update(bytes).digest('hex').slice(0, 32)
 
+/** Virus scanners and indexers hold new files for a moment, so one refusal is not yet a failure. */
+export async function renameRetry(from, to) {
+  for (let attempt = 0; ; attempt++) {
+    try {
+      return await rename(from, to)
+    } catch (e) {
+      if (attempt >= 5 || !['EPERM', 'EBUSY', 'EACCES'].includes(e.code)) throw e
+      await new Promise((r) => setTimeout(r, 100 * (attempt + 1)))
+    }
+  }
+}
+
 export const defaultBackupRoot = () => process.env.ORCA_RPT_BACKUPS ?? join(process.env.LOCALAPPDATA ?? homedir(), 'OrcaCrystalReport', 'backups')
 
 export function createBackups(root) {
@@ -33,14 +45,15 @@ export function createBackups(root) {
   }
   const load = () => (loading ??= read().finally(() => (loading = null)))
   function store() {
-    writing = writing.then(async () => {
+    // Not chained on a failure: one bad write must not stop every later one.
+    writing = writing.catch(() => {}).then(async () => {
       while (index.size > REMEMBER) index.delete(index.keys().next().value)
       await mkdir(root, { recursive: true })
       const next = `${indexFile}.${process.pid}.new`
       await writeFile(next, JSON.stringify([...index]))
-      await rename(next, indexFile)
+      await renameRetry(next, indexFile)
     })
-    return writing.catch(() => {})
+    return writing
   }
   const files = async (history) => (await readdir(join(root, history)).catch(() => [])).filter((f) => /^\d{8}-\d{6}_\w{8}\.rpt$/.test(f)).sort()
 

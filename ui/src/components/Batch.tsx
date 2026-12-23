@@ -254,8 +254,9 @@ function Results() {
             <Btn label={confirm === run.job ? `Đồng ý, sửa ${chosen} file` : `Áp dụng cho ${chosen} file`} variant="default" disabled={!chosen}
               onClick={() => { if (confirm !== run.job) return setConfirm(run.job); setConfirm(null); return b.apply() }} />
           )}
-          {run.kind === 'apply' && run.batchId && run.rows.some((r) => r.status === 'done') && (
-            <Btn label={`Khôi phục ${run.rows.filter((r) => r.status === 'done').length} file vừa sửa`} variant="destructive" onClick={() => b.restore(run.batchId!)} />
+          {/* Also after a run that failed: whatever it changed can be undone. */}
+          {run.kind === 'apply' && run.batchId && (run.error || run.rows.some((r) => r.status === 'done')) && (
+            <Btn label="Khôi phục lần vừa sửa" variant="destructive" onClick={() => b.restore(run.batchId!)} />
           )}
         </div>
       )}

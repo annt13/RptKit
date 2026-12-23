@@ -40,11 +40,12 @@ export function createBatchPanel(log) {
     const options = {
       signal: mine.stop.signal,
       onTotal: (n) => (mine.total = n),
+      onBatch: (id) => (mine.batchId = id),
       // `i` names a row in apply's list of files left out.
       onRow: (r) => mine.rows.push({ i: mine.rows.length, path: r.path, file: r.file, status: r.status, count: r.count ?? 0, changes: r.changes ?? [], notes: r.notes ?? [] })
     }
     mine.done = work(options)
-      .then((result) => { mine.batchId = kind === 'dry' ? undefined : result.id; mine.cancelled = result.cancelled })
+      .then((result) => { if (kind !== 'dry') mine.batchId = result.id; mine.cancelled = result.cancelled })
       .catch((e) => { mine.error = e.message; log(`batch ${kind} failed: ${e.message}`) })
       .finally(() => (mine.running = false))
     return { job: mine.id }

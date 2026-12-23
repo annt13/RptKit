@@ -1,9 +1,9 @@
 // Which files an editor tab holds unsaved edits for, so that a batch (or the MCP server, which is
 // another process) does not overwrite them. The editor never learns a path: tabs are remembered by
 // the hashes of the versions they have seen. Kept on disk because Orca stops idle workers.
-import { mkdir, readFile, rename, writeFile } from 'node:fs/promises'
+import { mkdir, readFile, writeFile } from 'node:fs/promises'
 import { dirname } from 'node:path'
-import { hashOf } from './backups.mjs'
+import { hashOf, renameRetry } from './backups.mjs'
 
 const STALE = 7 * 24 * 3600_000 // a tab that vanished without closing must not block its file for good
 
@@ -21,7 +21,7 @@ export function createUnsaved(root) {
       for (const [id, tab] of Object.entries(all)) if (Date.now() - tab.at > STALE) delete all[id]
       await mkdir(dirname(file), { recursive: true })
       await writeFile(`${file}.${process.pid}.new`, JSON.stringify(all))
-      await rename(`${file}.${process.pid}.new`, file)
+      await renameRetry(`${file}.${process.pid}.new`, file)
     }).catch(() => {})
     return writing
   }
