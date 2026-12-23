@@ -2,7 +2,7 @@
 // silently damaged file behind. Used by the MCP server and the batch engine; the editor does not
 // use it, because Orca owns the editor's file.
 import { randomUUID } from 'node:crypto'
-import { mkdtempSync, rmSync } from 'node:fs'
+import { mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
 import { open, readFile, realpath, rename, rm, stat, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
@@ -11,9 +11,35 @@ import { Host } from './host.mjs'
 
 const TIMEOUT = 120_000
 
+const OWNER = 'crystal-editor-owner.json'
+/** A temporary folder that says which process it belongs to, so a later run can tell a leftover. */
+export function ownedTempDir(prefix) {
+  const dir = mkdtempSync(join(tmpdir(), prefix))
+  writeFileSync(join(dir, OWNER), JSON.stringify({ app: 'crystal-report-editor', pid: process.pid }))
+  return dir
+}
+const alive = (pid) => {
+  try { process.kill(pid, 0); return true } catch (e) { return e.code !== 'ESRCH' }
+}
+/**
+ * Removes the working folders a killed process left: they hold copies of reports. Only folders
+ * carrying our own mark, and only once that process is gone; anything else stays.
+ */
+export function sweepWorkspaces() {
+  let names = []
+  try { names = readdirSync(tmpdir()).filter((n) => /^orca-rpt-(ai-)?\w{6}$/.test(n)) } catch { return }
+  for (const name of names) {
+    const dir = join(tmpdir(), name)
+    try {
+      const owner = JSON.parse(readFileSync(join(dir, OWNER), 'utf8'))
+      if (owner.app === 'crystal-report-editor' && Number.isInteger(owner.pid) && owner.pid > 0 && !alive(owner.pid)) rmSync(dir, { recursive: true, force: true })
+    } catch { /* no mark, or in use: not ours to remove */ }
+  }
+}
+
 /** A folder for working copies, and hosts that keep their own temporary files inside it. */
 export function createWorkspace() {
-  const dir = mkdtempSync(join(tmpdir(), 'orca-rpt-ai-'))
+  const dir = ownedTempDir('orca-rpt-ai-')
   return {
     dir,
     host: () => new Host({ env: { TEMP: dir, TMP: dir } }),
@@ -87,24 +113,33 @@ export async function isReadOnly(path) {
 // ---- comparing what the report holds with what a saved copy of it holds ----
 
 const byName = (list) => new Map(list.map((x) => [x.name, x]))
-/** Every difference as "part:name:property", so differences that happen without any edit can be subtracted. */
+/** Every difference as "part:name:property" with both values. */
 function differences(live, saved) {
-  const out = []
+  const out = new Map()
+  const add = (key, a, b) => out.set(key, JSON.stringify([a ?? null, b ?? null]))
   for (const part of ['objects', 'sections', 'formulas']) {
     const a = byName(live[part]), b = byName(saved[part])
     for (const name of new Set([...a.keys(), ...b.keys()])) {
       const x = a.get(name), y = b.get(name)
-      if (!x || !y) { out.push(`${part}:${name}`); continue }
+      if (!x || !y) { add(`${part}:${name}`, !!x, !!y); continue }
       for (const key of new Set([...Object.keys(x), ...Object.keys(y)])) {
         // Crystal counts the uses of a formula again when it opens a report.
         if (part === 'formulas' && key === 'used') continue
-        if (JSON.stringify(x[key]) !== JSON.stringify(y[key])) out.push(`${part}:${name}:${key}`)
+        if (JSON.stringify(x[key]) !== JSON.stringify(y[key])) add(`${part}:${name}:${key}`, x[key], y[key])
       }
     }
   }
-  for (const key of ['fields', 'width', 'height', 'margins', 'page']) if (JSON.stringify(live[key]) !== JSON.stringify(saved[key])) out.push(key)
-  for (const key of new Set([...Object.keys(live.data), ...Object.keys(saved.data)])) if (JSON.stringify(live.data[key]) !== JSON.stringify(saved.data[key])) out.push(`data:${key}`)
+  for (const key of ['fields', 'width', 'height', 'margins', 'page']) if (JSON.stringify(live[key]) !== JSON.stringify(saved[key])) add(key, live[key], saved[key])
+  for (const key of new Set([...Object.keys(live.data), ...Object.keys(saved.data)])) if (JSON.stringify(live.data[key]) !== JSON.stringify(saved.data[key])) add(`data:${key}`, live.data[key], saved.data[key])
   return out
+}
+/**
+ * What the saved copy lost, leaving out what an untouched copy does too. Only the very same change
+ * of value is excused: an edit to a property that Crystal also rewrites by itself must not hide.
+ */
+export function unexplained(live, again, first, second) {
+  const noise = differences(first, second)
+  return [...differences(live, again)].filter(([key, values]) => noise.get(key) !== values).map(([key]) => key)
 }
 
 export class Session {
@@ -194,6 +229,16 @@ export class Session {
 
   /** The saved bytes, after reopening them and finding everything that was in memory. */
   async verified() {
+    try {
+      return await this.compareSaved()
+    } catch (e) {
+      // Some of the calls below go to the host directly, and Crystal may name a server in its message.
+      e.message = hideSources(e.message, this.secrets)
+      throw e
+    }
+  }
+
+  async compareSaved() {
     const scopes = [...this.scopes]
     const live = []
     for (const scope of scopes) live.push(await this.model(scope))
@@ -212,7 +257,7 @@ export class Session {
       }
     }
     const again = await reread(`${this.id}-v`, bytes)
-    let lost = scopes.flatMap((_, i) => differences(live[i], again[i]).map((d) => `${scopes[i]}/${d}`))
+    let lost = scopes.flatMap((_, i) => [...differences(live[i], again[i]).keys()].map((d) => `${scopes[i]}/${d}`))
     if (lost.length) {
       // Some reports read differently after any save. Only what an untouched copy keeps may be blamed on the edits.
       const doc = `${this.id}-n`
@@ -222,8 +267,7 @@ export class Session {
       try {
         await ask(this.host, 'save', { doc, path })
         const second = await reread(doc, await readFile(path))
-        const noise = new Set(scopes.flatMap((_, i) => differences(first[i], second[i]).map((d) => `${scopes[i]}/${d}`)))
-        lost = lost.filter((d) => !noise.has(d))
+        lost = scopes.flatMap((_, i) => unexplained(live[i], again[i], first[i], second[i]).map((d) => `${scopes[i]}/${d}`))
       } finally {
         await this.host.send(() => {}, 'close', { doc }, TIMEOUT)
         await rm(path, { force: true }).catch(() => {})

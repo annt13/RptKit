@@ -1,8 +1,8 @@
 // Regression tests for the findings of the review of the merged branch. Works on copies only.
-// node test/review.mjs <folder of reports> [section ...]   Sections: b1 s1 s2 s3 m1 m2 m3 m4 m5
+// node test/review.mjs <folder of reports> [section ...]   Sections: b1 s1 s2 s3 m1 m2 m3 m4 m5 m6 m8 m9
 // INSPECT=<rpt-host.exe> reads reports back with that build, so that this file can also judge an older one.
 import { spawn } from 'node:child_process'
-import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
+import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
 import fsp from 'node:fs/promises'
 import { syncBuiltinESMExports } from 'node:module'
 import { tmpdir } from 'node:os'
@@ -13,7 +13,8 @@ import { createBackups } from '../src/backups.mjs'
 import { createBatch, listFiles } from '../src/batch.mjs'
 import { createBatchPanel } from '../src/batch-panel.mjs'
 import { createUnsaved } from '../src/unsaved.mjs'
-import { Session, createWorkspace } from '../src/session.mjs'
+import * as sessions from '../src/session.mjs'
+const { Session, createWorkspace } = sessions
 
 const reports = resolve(process.argv[2])
 const only = process.argv.slice(3)
@@ -256,6 +257,52 @@ const sections = {
     const free = await ask('dry', { folder: dir, pattern: 'a.rpt', changes })
     check('once released it is changed', free.rows[0].status === 'change', free.rows[0])
     await panel.stop()
+  },
+
+  /** M6: the folders a killed process left are removed at the next start, and nothing else. */
+  async m6() {
+    const code = `import(${JSON.stringify(new URL('../src/session.mjs', import.meta.url).href)}).then((s) => { console.log(s.createWorkspace().dir); `
+    const child = (rest) => spawn(process.execPath, ['-e', code + rest], { stdio: ['ignore', 'pipe', 'inherit'] })
+    const line = async (c) => (await createInterface({ input: c.stdout })[Symbol.asyncIterator]().next()).value
+    const killed = child('process.kill(process.pid) })'), running = child('setTimeout(() => {}, 60000) })')
+    const left = await line(killed), used = await line(running)
+    await new Promise((r) => (killed.exitCode !== null || killed.signalCode ? r() : killed.once('exit', r)))
+    const unmarked = mkdtempSync(join(tmpdir(), 'orca-rpt-ai-'))
+    batch('sweep') // a start of the batch engine sweeps
+    check('the folder of a killed process is removed', !existsSync(left), left)
+    check('the folder of a running one and an unmarked one stay', existsSync(used) && existsSync(unmarked))
+    running.kill()
+    await new Promise((r) => running.once('exit', r))
+    sessions.sweepWorkspaces()
+    rmSync(unmarked, { recursive: true, force: true }) // made by this test
+  },
+
+  /** M8: a property Crystal rewrites by itself must not excuse a lost edit of it. */
+  async m8() {
+    const model = (w) => ({ objects: [{ name: 'Text1', w }], sections: [], formulas: [], data: {} })
+    // Untouched, 100 is saved as 101. Edited to 300, the save brings back 101.
+    check('a lost edit of a noisy property is caught', sessions.unexplained(model(300), model(101), model(100), model(101)).join() === 'objects:Text1:w')
+    check('the noise itself is still excused', sessions.unexplained(model(100), model(101), model(100), model(101)).length === 0)
+  },
+
+  /** M9: an error met while verifying a save names no server. */
+  async m9() {
+    const session = new Session()
+    const empty = { objects: [], sections: [], formulas: [], data: { subs: [], tables: [] } }
+    let reads = 0
+    session.workspace = createWorkspace()
+    session.id = 's'
+    session.host = {
+      send: async (log, cmd, args) => {
+        if (cmd === 'save') writeFileSync(args.path, 'saved')
+        // The first read is the live model; the second is of the copy opened again.
+        if (cmd === 'model' && ++reads === 2) return { error: 'Logon failed. Server=db-secret-01;UID=admin9' }
+        return { result: empty }
+      }
+    }
+    const message = await session.verified().then(() => '', (e) => e.message)
+    session.workspace.remove()
+    check('verification errors hide the server and user', /Logon failed/.test(message) && !/db-secret-01|admin9/.test(message), message)
   },
 
   /** B1: a batch font or size change touches only the runs that match, and says so. */

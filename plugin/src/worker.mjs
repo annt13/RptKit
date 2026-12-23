@@ -1,15 +1,15 @@
 // Passes requests from the editor to bin/rpt-host.exe. Report bytes travel in base64 parts
 // because one Orca message holds at most 1 MiB (64 KiB on the way in, which the editor gzips).
 import { randomUUID } from 'node:crypto'
-import { mkdtempSync, rmSync } from 'node:fs'
+import { rmSync } from 'node:fs'
 import { readFile, rm, writeFile } from 'node:fs/promises'
-import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { promisify } from 'node:util'
 import { gunzip } from 'node:zlib'
 import { createBackups, defaultBackupRoot } from './backups.mjs'
 import { createBatchPanel } from './batch-panel.mjs'
 import { Host } from './host.mjs'
+import { ownedTempDir } from './session.mjs'
 import { createUnsaved } from './unsaved.mjs'
 
 const PART = 480 * 1024 // a multiple of 3, so parts join as one base64 string
@@ -24,7 +24,7 @@ const previews = new Set() // editor ids with a preview held by the printing hos
 const logins = new Map() // editor id -> connection key -> { user, password }; memory only, never written or sent back
 let dir = null
 let batch = null
-const tempFile = (type = 'rpt') => join((dir ??= mkdtempSync(join(tmpdir(), 'orca-rpt-'))), `${randomUUID()}.${type}`)
+const tempFile = (type = 'rpt') => join((dir ??= ownedTempDir('orca-rpt-')), `${randomUUID()}.${type}`)
 
 /** First part now; the editor asks for the rest with rpt.part. */
 function reply(doc, buffer) {

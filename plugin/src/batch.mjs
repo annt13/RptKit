@@ -4,7 +4,7 @@ import { randomUUID } from 'node:crypto'
 import { mkdir, readFile, readdir, rm, stat, writeFile } from 'node:fs/promises'
 import { join, relative } from 'node:path'
 import { createBackups, defaultBackupRoot, hashOf, renameRetry } from './backups.mjs'
-import { Session, createWorkspace, isReadOnly, replaceFile } from './session.mjs'
+import { Session, createWorkspace, isReadOnly, replaceFile, sweepWorkspaces } from './session.mjs'
 import { createUnsaved } from './unsaved.mjs'
 
 const MAX_FILES = 10_000
@@ -342,6 +342,7 @@ async function pool(items, size, workspace, signal, work) {
 }
 
 export function createBatch({ root = defaultBackupRoot(), hosts = 2, allow = async () => {} } = {}) {
+  sweepWorkspaces()
   const backups = createBackups(root)
   const unsaved = createUnsaved(root)
   const size = Math.max(1, Math.min(4, Math.floor(hosts) || 2))
