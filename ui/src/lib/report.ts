@@ -120,8 +120,8 @@ export class Report {
   /** The subreport being edited. Every edit names it, so none can land in the wrong report. */
   private scope: string | null = null
   onWarning: (text: string) => void = () => {}
-  /** Called after the worker was restarted and the report was read again. */
-  onReload: (model: Model, lostEdits: boolean) => void = () => {}
+  /** Called after the report was read again: the worker was restarted, or `why` the last edits could not be saved. */
+  onReload: (model: Model, lostEdits: boolean, why?: string) => void = () => {}
   /** Share of a large report sent so far, 0 to 1. */
   onProgress: (done: number) => void = () => {}
   onSync: (state: 'saving' | 'ready' | string) => void = () => {}
@@ -178,10 +178,10 @@ export class Report {
   }
 
   /** Orca stops idle workers. Read the last synced bytes again, then the caller retries. */
-  private async recover(): Promise<void> {
+  private async recover(why?: string): Promise<void> {
     const lost = this.dirty
     this.dirty = false
-    this.onReload(await this.load(), lost)
+    this.onReload(await this.load(), lost, why)
   }
 
   /** `fresh`: the file as Orca opened it, to be backed up before the first change. */
@@ -292,7 +292,7 @@ export class Report {
         // Crystal has already dropped the edit, so show the last good report again.
         this.dirty = true
         this.onSync((e as Error).message)
-        await this.recover()
+        await this.recover((e as Error).message)
         throw e
       }
     })

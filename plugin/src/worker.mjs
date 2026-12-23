@@ -33,12 +33,16 @@ function reply(doc, buffer) {
   return { parts, data: buffer.subarray(0, PART).toString('base64') }
 }
 
+/** Orca drops a whole answer that holds an undefined property, so every answer goes out as plain JSON. */
+const plain = (value) => JSON.parse(JSON.stringify(value ?? null))
+
 export default function activate(orca) {
+  const handle = (name, work) => orca.panels.handle(name, async (input, context) => plain(await work(input, context)))
   const log = (text) => orca.log(text)
   const backups = createBackups(defaultBackupRoot())
   const unsaved = createUnsaved(defaultBackupRoot())
   batch = createBatchPanel(log)
-  orca.panels.handle('rpt.batch', batch.handle)
+  handle('rpt.batch', batch.handle)
 
   async function backUp(state, saved) {
     try {
@@ -145,7 +149,7 @@ export default function activate(orca) {
     }
   }
 
-  orca.panels.handle('rpt.upload', ({ index, data }, { panel }) => {
+  handle('rpt.upload', ({ index, data }, { panel }) => {
     if (index === 0) uploads.set(panel.id, [])
     const parts = uploads.get(panel.id)
     if (parts?.length !== index) return { restart: true }
@@ -153,7 +157,7 @@ export default function activate(orca) {
     return {}
   })
 
-  orca.panels.handle('rpt.part', ({ index }, { panel }) => {
+  handle('rpt.part', ({ index }, { panel }) => {
     const buffer = answers.get(panel.id)
     if (!buffer) return { restart: true }
     const data = buffer.subarray(index * PART, (index + 1) * PART).toString('base64')
@@ -161,7 +165,7 @@ export default function activate(orca) {
     return { data }
   })
 
-  orca.panels.handle('rpt.call', async ({ cmd, args: text }, { panel }) => {
+  handle('rpt.call', async ({ cmd, args: text }, { panel }) => {
     const doc = panel.id
     try {
       // Without args in the message, they came as an upload; so does the report for 'open'.

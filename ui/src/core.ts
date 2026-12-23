@@ -152,11 +152,12 @@ export async function start() {
   }
   report.onProgress = (done) => say(`Đang mở… ${Math.round(done * 100)}%`)
   report.onWarning = fail
-  report.onReload = (m, lost) => {
+  report.onReload = (m, lost, why) => {
     // The new worker holds no preview; asking it to drop one could drop the one being made right now.
     if (state.preview) { state.preview = null; view.replaceChildren(paper) }
     show(m)
-    if (lost) fail('Crystal vừa khởi động lại; thay đổi cuối cùng chưa kịp ghi nhận. Hãy kiểm tra lại.')
+    if (why) fail(`Không ghi nhận được thay đổi cuối cùng nên đã trở về bản trước: ${why}`)
+    else if (lost) fail('Crystal vừa khởi động lại; thay đổi cuối cùng chưa kịp ghi nhận. Hãy kiểm tra lại.')
   }
   orca.on('editor.flush', () => report.sync())
   orca.on('theme', () => emit()) // the switch shows Orca's new theme while none is picked
