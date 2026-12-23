@@ -86,11 +86,16 @@ export function validate(changes, condition = {}) {
 
 const fold = (s) => String(s ?? '').normalize('NFC').toLocaleLowerCase('vi')
 
+/** Every format a text or field shows, as [font, size, bold, italic, underline]. */
+const runsOf = (o) => o.runs ?? (o.font === undefined ? [] : [[o.font, o.size, o.b, o.i, o.u]])
+const format = ([name, size, b, i, u]) => `${name} ${size}${b ? ' đậm' : ''}${i ? ' nghiêng' : ''}${u ? ' gạch chân' : ''}`
+const formats = (runs) => runs.slice(0, 6).map(format).join('; ') + (runs.length > 6 ? `; … (${runs.length} định dạng)` : '')
+
 /** `models`: the report first, then its subreports. */
 function matches(models, { text, font, field }) {
   const objects = models.flatMap((m) => m.objects)
   if (text && !objects.some((o) => fold(o.text).includes(fold(text)))) return false
-  if (font && !objects.some((o) => fold(o.font) === fold(font))) return false
+  if (font && !objects.some((o) => runsOf(o).some(([name]) => fold(name) === fold(font)))) return false
   if (field) {
     const f = fold(field)
     const used = [...objects.flatMap((o) => [o.ds, o.text?.match(/\{[^}]*\}/g)?.join(' ')]), ...models.flatMap((m) => m.formulas.map((x) => x.text))]
@@ -156,12 +161,25 @@ async function applyChange(session, change, scope, model, log) {
     }
   } else if (change.type === 'font') {
     for (const o of [...model.objects]) {
-      if (o.font === undefined) continue
-      if (change.from && fold(o.font) !== fold(change.from)) continue
-      const props = {}
-      if (change.name && o.font !== change.name) props.font = change.name
-      if (change.size !== undefined && o.size !== change.size) props.size = change.size
-      if (Object.keys(props).length) await attempt({ op: 'set', name: o.name, props }, `Font ${where(o.name)}: ${o.font} ${o.size} → ${props.font ?? o.font} ${props.size ?? o.size}`)
+      const runs = runsOf(o)
+      // One object may mix formats: only the runs in the old font change, and only their name and size.
+      const next = runs.map((r) => {
+        if (change.from && fold(r[0]) !== fold(change.from)) return r
+        const [name, size, ...style] = r
+        return [change.name || name, change.size ?? size, ...style]
+      })
+      const changed = next.map((r, i) => r[0] !== runs[i][0] || r[1] !== runs[i][1])
+      if (!changed.includes(true)) continue
+      let line = `Font ${where(o.name)}: `
+      if (runs.length === 1) line += `${format(runs[0])} → ${format(next[0])}`
+      else {
+        const sizes = [...new Set(runs.map((r) => r[1]))]
+        const mixed = change.size !== undefined && sizes.length > 1 ? `đang trộn cỡ chữ ${sizes.join(', ')}` : 'đối tượng có nhiều định dạng'
+        const list = runs.map((r, i) => (changed[i] ? `${format(r)} → ${format(next[i])}` : `${format(r)} giữ nguyên`))
+        line += `(${mixed}) ${list.slice(0, 6).join('; ')}${list.length > 6 ? `; … (${list.length} định dạng)` : ''}`
+      }
+      const runFont = { ...(change.from && { from: change.from }), ...(change.name && { name: change.name }), ...(change.size !== undefined && { size: change.size }) }
+      await attempt({ op: 'set', name: o.name, props: { runFont } }, line)
     }
   } else if (change.type === 'replaceFormula') {
     const each = async (text, what, op, name) => {
@@ -197,7 +215,9 @@ async function applyChange(session, change, scope, model, log) {
     const match = wildcard(change.match)
     for (const o of [...model.objects]) {
       if (!match.test(o.name)) continue
-      const same = (key, value) => JSON.stringify(o[key] ?? o.fmt?.[key]) === JSON.stringify(value)
+      const column = { font: 0, size: 1, b: 2, i: 3, u: 4 }
+      // A font setting is already in place only when every run has it, not just the first.
+      const same = (key, value) => (key in column && o.runs ? o.runs.every((r) => r[column[key]] === value) : JSON.stringify(o[key] ?? o.fmt?.[key]) === JSON.stringify(value))
       const props = Object.fromEntries(Object.entries(change.set).filter(([key, value]) => key === 'fmt' || !same(key, value)))
       if (props.fmt) {
         props.fmt = Object.fromEntries(Object.entries(props.fmt).filter(([key, value]) => o.fmt?.[key] !== value))
@@ -206,7 +226,8 @@ async function applyChange(session, change, scope, model, log) {
       if (!Object.keys(props).length) continue
       const textual = ['font', 'size', 'b', 'i', 'u'].filter((k) => k in props)
       if (textual.length && o.font === undefined) { log.refuse(`${where(o.name)}: đối tượng này không có chữ`); continue }
-      await attempt({ op: 'set', name: o.name, props }, `${where(o.name)}: ${Object.keys(props).map((k) => `${PROP_NAMES[k]} → ${shown(k, props[k])}`).join(', ')}`)
+      const mixed = textual.length && o.runs ? ` (đối tượng có nhiều định dạng: ${formats(o.runs)}; tất cả nhận giá trị mới)` : ''
+      await attempt({ op: 'set', name: o.name, props }, `${where(o.name)}: ${Object.keys(props).map((k) => `${PROP_NAMES[k]} → ${shown(k, props[k])}`).join(', ')}${mixed}`)
     }
   }
 }

@@ -298,6 +298,8 @@ partial class Doc {
       d["text"] = TextRuns.Read(text);
       if (text.Paragraphs.Count > 0) d["al"] = (int)text.Paragraphs[0].Alignment;
       PutFont(d, TextRuns.FirstFont(text));
+      var runs = TextRuns.Formats(text);
+      if (runs.Count > 1) d["runs"] = runs;
       return d;
     }
     var field = o as RasFieldObject;
@@ -1074,6 +1076,16 @@ partial class Doc {
         case "font": case "size": case "b": case "i": case "u":
           foreach (var f in Fonts(text, field)) SetFont(f.Font, p.Key, v);
           break;
+        case "runFont": { // a batch change: only the runs in the old font, and only its name and size
+          var w = (Dict)v;
+          var from = w.ContainsKey("from") ? ((string)w["from"]).Normalize() : "";
+          foreach (var f in Fonts(text, field)) {
+            if (f.Font == null || from != "" && !string.Equals((f.Font.Name ?? "").Normalize(), from, StringComparison.OrdinalIgnoreCase)) continue;
+            if (w.ContainsKey("name")) f.Font.Name = (string)w["name"];
+            if (w.ContainsKey("size")) f.Font.Size = Convert.ToDecimal(w["size"]);
+          }
+          break;
+        }
         default: throw new Exception("Unknown property: " + p.Key);
       }
     }
@@ -1121,6 +1133,20 @@ static class TextRuns {
     var lines = new List<string>();
     foreach (Paragraph p in o.Paragraphs) lines.Add(LineOf(p));
     return string.Join("\n", lines);
+  }
+  /** The distinct formats of its runs, embedded fields included, as [font, size, bold, italic, underline]. */
+  public static List<object> Formats(ISCRTextObject o) {
+    var all = new List<object>();
+    var seen = new HashSet<string>();
+    foreach (Paragraph p in o.Paragraphs)
+      foreach (ISCRParagraphElement e in p.ParagraphElements) {
+        var c = e.FontColor ?? p.FontColor ?? o.FontColor;
+        if (c == null || c.Font == null) continue;
+        var f = c.Font;
+        if (seen.Add(string.Join("|", f.Name, f.Size, f.Bold, f.Italic, f.Underline)))
+          all.Add(new object[] { f.Name, f.Size, f.Bold, f.Italic, f.Underline });
+      }
+    return all;
   }
   public static FontColor FirstFont(ISCRTextObject o) {
     foreach (Paragraph p in o.Paragraphs)
