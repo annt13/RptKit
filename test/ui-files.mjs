@@ -69,7 +69,7 @@ try {
   bytes = readFileSync(openFile)
   const openName = openFile.slice(folder.length + 1)
 
-  const page = await browser.newPage({ viewport: { width: 1280, height: 800 } })
+  const page = await browser.newPage({ viewport: { width: 1280, height: 800 }, locale: 'vi-VN' })
   const errors = []
   page.on('pageerror', (e) => errors.push(e.message))
   page.on('console', (m) => m.type() === 'error' && errors.push(m.text()))

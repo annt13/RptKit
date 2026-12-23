@@ -20,6 +20,13 @@ using RasFont = CrystalDecisions.ReportAppServer.ReportDefModel.Font;
 using RasFieldObject = CrystalDecisions.ReportAppServer.ReportDefModel.ISCRFieldObject;
 using RasTextObject = CrystalDecisions.ReportAppServer.ReportDefModel.ISCRTextObject;
 
+/// The language of what a person is told. Each command says it; without one, RPTKIT_LANG does.
+static class Lang {
+  static bool vi;
+  public static void Use(string name) { vi = (name ?? Environment.GetEnvironmentVariable("RPTKIT_LANG")) == "vi"; }
+  public static string T(string vietnamese, string english) { return vi ? vietnamese : english; }
+}
+
 static class Program {
   static readonly JavaScriptSerializer Json = new JavaScriptSerializer { MaxJsonLength = int.MaxValue, RecursionLimit = 100 };
   static readonly Dictionary<string, Doc> Docs = new Dictionary<string, Doc>();
@@ -79,6 +86,9 @@ static class Program {
   }
 
   static object Handle(Dict r) {
+    object lang;
+    r.TryGetValue("lang", out lang);
+    Lang.Use(lang as string);
     var cmd = (string)r["cmd"];
     if (cmd == "ping") return typeof(ReportDocument).Assembly.GetName().Version.ToString();
     var key = (string)r["doc"];
@@ -141,6 +151,8 @@ class Touched {
 class Batch { public string Scope; public List<Step> Steps = new List<Step>(); public Touched Touched = new Touched(); }
 
 partial class Doc {
+  static string T(string vietnamese, string english) { return Lang.T(vietnamese, english); }
+
   ReportDocument report;
   ISCRReportDefController2 defs;
   ISCRDataDefController data;
@@ -181,12 +193,12 @@ partial class Doc {
 
   ISCRReportObject Find(string name) {
     var o = defs.ReportDefinition.FindObjectByName(name);
-    if (o == null) throw new Exception("Object not found: " + name);
+    if (o == null) throw new Exception(T("Không tìm thấy đối tượng ", "Object not found: ") + name);
     return o;
   }
   RasSection FindSection(string name) {
     var s = defs.ReportDefinition.FindSectionByName(name);
-    if (s == null) throw new Exception("Section not found: " + name);
+    if (s == null) throw new Exception(T("Không tìm thấy section ", "Section not found: ") + name);
     return s;
   }
 
@@ -237,7 +249,7 @@ partial class Doc {
       index = 0;
       foreach (RasSection s in area.Sections) { if (s.Name == section) return area; index++; }
     }
-    throw new Exception("Section not found: " + section);
+    throw new Exception(T("Không tìm thấy section ", "Section not found: ") + section);
   }
   RasArea FindArea(string name) {
     foreach (RasArea area in defs.ReportDefinition.Areas) if (area.Name == name) return area;
@@ -249,7 +261,7 @@ partial class Doc {
   FormulaField FindFormula(string name) { return Formulas().FirstOrDefault(f => f.Name == name); }
   void SetFormulaText(string name, string text) {
     var f = FindFormula(name);
-    if (f == null) throw new Exception("Formula not found: " + name);
+    if (f == null) throw new Exception(T("Không tìm thấy công thức ", "Formula not found: ") + name);
     var copy = (FormulaField)f.Clone(true);
     copy.Text = text;
     data.FormulaFieldController.Modify(f, copy);
@@ -344,16 +356,16 @@ partial class Doc {
   }
 
   static void SetFormat(RasFieldObject field, Dict props) {
-    if (field == null || field.FieldFormat == null) throw new Exception("Chỉ field mới có định dạng số/ngày.");
+    if (field == null || field.FieldFormat == null) throw new Exception(T("Chỉ field mới có định dạng số/ngày.", "Only fields have number and date formats."));
     var f = field.FieldFormat;
     var n = f.NumericFormat;
     var t = f.DateFormat;
     foreach (var p in props) {
       var v = p.Value;
       if ((p.Key == "dp" || p.Key == "thou" || p.Key == "ts" || p.Key == "dsym" || p.Key == "neg" || p.Key == "cur" || p.Key == "cs" || p.Key == "cpos" || p.Key == "zero") && (n == null || !IsNumber(field.FieldValueType)))
-        throw new Exception("Field này không phải kiểu số.");
+        throw new Exception(T("Field này không phải kiểu số.", "This field is not a number."));
       if ((p.Key == "dsys" || p.Key == "order" || p.Key == "day" || p.Key == "month" || p.Key == "year" || p.Key == "s1" || p.Key == "s2" || p.Key == "dto") && (t == null || !IsDate(field.FieldValueType)))
-        throw new Exception("Field này không phải kiểu ngày.");
+        throw new Exception(T("Field này không phải kiểu ngày.", "This field is not a date."));
       switch (p.Key) {
         case "sys": f.CommonFormat.EnableSystemDefault = (bool)v; break;
         case "dup": f.CommonFormat.EnableSuppressIfDuplicated = (bool)v; break;
@@ -379,7 +391,7 @@ partial class Doc {
         case "s1": t.DateFirstSeparator = (string)v; break;
         case "s2": t.DateSecondSeparator = (string)v; break;
         case "dto":
-          if (f.DateTimeFormat == null) throw new Exception("Field này không có phần giờ.");
+          if (f.DateTimeFormat == null) throw new Exception(T("Field này không có phần giờ.", "This field has no time part."));
           f.DateTimeFormat.DateTimeOrder = (CrDateTimeOrderEnum)Convert.ToInt32(v);
           break;
         default: throw new Exception("Unknown format: " + p.Key);
@@ -448,7 +460,7 @@ partial class Doc {
         }
     foreach (var n in names)
       if (n != null && n.StartsWith("{") && data.FindFieldByFormulaForm(n) == null)
-        throw new Exception("Report này không có field " + n + " nên không dán được.");
+        throw new Exception(T("Report này không có field " + n + " nên không dán được.", "This report has no field " + n + ", so it cannot be pasted."));
   }
 
   // ---- editing ----
@@ -552,7 +564,7 @@ partial class Doc {
         var after = before.Clone(true);
         var props = (Dict)op["props"];
         foreach (var key in new[] { "csup", "ccolor" })
-          if (props.ContainsKey(key)) RequireCondition((string)props[key], key == "csup" ? "Điều kiện ẩn" : "Màu theo điều kiện", before as RasFieldObject);
+          if (props.ContainsKey(key)) RequireCondition((string)props[key], key == "csup" ? T("Điều kiện ẩn", "Suppress condition") : T("Màu theo điều kiện", "Conditional font color"), before as RasFieldObject);
         Apply(after, props);
         return new Step {
           Do = () => { defs.ReportObjectController.Modify(Find(name), after.Clone(true)); Expect(after); },
@@ -565,11 +577,11 @@ partial class Doc {
         var live = defs.ReportDefinition.FindObjectByName(name);
         // A column heading goes with its field, so it may already be gone in the same batch.
         if (live == null && touched.Objects.Contains(name) && texts != null) return new Step { Do = () => { }, Undo = () => { } };
-        if (live == null) throw new Exception("Object not found: " + name);
+        if (live == null) throw new Exception(T("Không tìm thấy đối tượng ", "Object not found: ") + name);
         var section = live.SectionName;
         // SDK bug: once a subreport is removed, closing the report corrupts memory and kills this process.
         if (live.Kind == CrReportObjectKindEnum.crReportObjectKindSubreport)
-          throw new Exception("Crystal SDK bị lỗi khi xóa subreport. Hãy dùng Ẩn (Suppress) thay cho xóa.");
+          throw new Exception(T("Crystal SDK bị lỗi khi xóa subreport. Hãy dùng Ẩn (Suppress) thay cho xóa.", "The Crystal SDK fails when a subreport is deleted. Suppress it instead."));
         if (WhyFixed(live) != null) {
           // Crystal would not take this object back intact, so undo returns to a saved copy instead.
           var snapshot = Path.Combine(Path.GetTempPath(), "orca-rpt-" + Guid.NewGuid().ToString("N") + ".rpt");
@@ -590,7 +602,7 @@ partial class Doc {
         var name = (string)op["name"];
         touched.Objects.Add(name);
         var before = Find(name).Clone(true);
-        if (before is ISCRDrawingObject) throw new Exception("Lines and boxes stay in their section");
+        if (before is ISCRDrawingObject) throw new Exception(T("Đường kẻ và khung không chuyển sang section khác được", "Lines and boxes stay in their section"));
         var after = before.Clone(true);
         string from = before.SectionName, to = (string)op["sec"];
         after.Left = Convert.ToInt32(op["x"]); after.Top = Convert.ToInt32(op["y"]); after.SectionName = to;
@@ -627,7 +639,7 @@ partial class Doc {
             case "bottom": format.EnablePrintAtBottomOfPage = (bool)p.Value; break;
             case "csup": {
               var text = (string)p.Value;
-              RequireCondition(text, "Điều kiện ẩn section", null);
+              RequireCondition(text, T("Điều kiện ẩn section", "Section suppress condition"), null);
               if (string.IsNullOrWhiteSpace(text)) format.ConditionFormulas.RemoveFormula(CrSectionAreaFormatConditionFormulaTypeEnum.crSectionAreaConditionFormulaTypeEnableSuppress);
               else format.ConditionFormulas[CrSectionAreaFormatConditionFormulaTypeEnum.crSectionAreaConditionFormulaTypeEnableSuppress] = Condition(text);
               break;
@@ -652,7 +664,8 @@ partial class Doc {
         if (error != null) throw new Exception(error);
         var counted = RunningNaming("{@" + name + "}");
         if (counted != null && UsesTotals(text, new HashSet<string>(StringComparer.OrdinalIgnoreCase)))
-          throw new Exception("Running total #" + counted + " đang dùng @" + name + " nên công thức này không được dùng tổng hay running total.");
+          throw new Exception(T("Running total #" + counted + " đang dùng @" + name + " nên công thức này không được dùng tổng hay running total.",
+            "Running total #" + counted + " uses @" + name + ", so this formula cannot use summaries or running totals."));
         touched.Formulas.Add(name);
         var was = FindFormula(name).Text ?? "";
         return new Step {
@@ -728,14 +741,15 @@ partial class Doc {
     var field = o as RasFieldObject;
     var text = o as RasTextObject;
     var bad = BrokenFormula(o);
-    if (bad != null) return "Công thức " + bad + " không chạy được trên máy này (thiếu field hoặc thiếu thư viện UFL, ví dụ font barcode), nên Crystal không lưu được thay đổi ở đây. Hãy sửa công thức hoặc cài UFL trước.";
+    if (bad != null) return T("Công thức " + bad + " không chạy được trên máy này (thiếu field hoặc thiếu thư viện UFL, ví dụ font barcode), nên Crystal không lưu được thay đổi ở đây. Hãy sửa công thức hoặc cài UFL trước.",
+      "Formula " + bad + " does not run on this computer (a missing field, or a missing UFL such as a barcode font library), so Crystal cannot save changes here. Fix the formula or install the UFL first.");
     if (field != null && o.Kind == CrReportObjectKindEnum.crReportObjectKindField)
-      return field.DataSource != null && field.DataSource.Contains("{#") ? "Running total không chuyển section hoặc nhân đôi được." : null;
+      return field.DataSource != null && field.DataSource.Contains("{#") ? T("Running total không chuyển section hoặc nhân đôi được.", "A running total cannot be moved to another section or duplicated.") : null;
     if (text != null && o.Kind == CrReportObjectKindEnum.crReportObjectKindText)
-      return TextRuns.Read(text).Contains("{#") ? "Text chứa running total không chuyển section hoặc nhân đôi được." : null;
+      return TextRuns.Read(text).Contains("{#") ? T("Text chứa running total không chuyển section hoặc nhân đôi được.", "A text object holding a running total cannot be moved to another section or duplicated.") : null;
     var drawing = o as ISCRDrawingObject;
     if (drawing != null && (string.IsNullOrEmpty(drawing.EndSectionName) || drawing.EndSectionName == drawing.SectionName)) return null;
-    return "Loại đối tượng này không chuyển section hoặc nhân đôi được.";
+    return T("Loại đối tượng này không chuyển section hoặc nhân đôi được.", "This kind of object cannot be moved to another section or duplicated.");
   }
   void RefuseFixed(ISCRReportObject o) {
     var why = WhyFixed(o);
@@ -787,7 +801,7 @@ partial class Doc {
         o = t;
       } else {
         var source = data.FindFieldByFormulaForm(ds);
-        if (source == null) throw new Exception("Field not found: " + ds);
+        if (source == null) throw new Exception(T("Không tìm thấy field ", "Field not found: ") + ds);
         if (source.FormulaForm.StartsWith("{#")) o = RunningText(source, font);
         else o = new FieldObjectClass {
           Kind = CrReportObjectKindEnum.crReportObjectKindField, DataSource = source.FormulaForm,
@@ -911,13 +925,13 @@ partial class Doc {
     var s = FindSection(name);
     int index;
     var area = AreaOf(name, out index);
-    if (area.Sections.Count < 2) throw new Exception("Mỗi vùng phải còn ít nhất một section. Hãy ẩn section này thay vì xóa.");
-    if (s.ReportObjects.Count > 0) throw new Exception("Section còn " + s.ReportObjects.Count + " đối tượng. Hãy xóa hoặc chuyển chúng đi trước.");
+    if (area.Sections.Count < 2) throw new Exception(T("Mỗi vùng phải còn ít nhất một section. Hãy ẩn section này thay vì xóa.", "Each area must keep at least one section. Suppress this section instead of deleting it."));
+    if (s.ReportObjects.Count > 0) throw new Exception(T("Section còn " + s.ReportObjects.Count + " đối tượng. Hãy xóa hoặc chuyển chúng đi trước.", "The section still holds " + s.ReportObjects.Count + " object(s). Delete or move them first."));
     foreach (RasArea a in defs.ReportDefinition.Areas)
       foreach (RasSection x in a.Sections)
         foreach (ISCRReportObject o in x.ReportObjects) {
           var d = o as ISCRDrawingObject;
-          if (d != null && d.EndSectionName == name) throw new Exception("Đường kẻ hoặc khung " + o.Name + " kéo dài tới section này.");
+          if (d != null && d.EndSectionName == name) throw new Exception(T("Đường kẻ hoặc khung " + o.Name + " kéo dài tới section này.", "Line or box " + o.Name + " extends into this section."));
         }
     var areaName = area.Name;
     var copy = s.Clone(true);
@@ -934,7 +948,7 @@ partial class Doc {
     var section = (string)op["sec"];
     FindSection(section);
     var ext = ((string)op["ext"]).ToLowerInvariant();
-    if (!new[] { "png", "jpg", "jpeg", "bmp", "tif", "tiff" }.Contains(ext)) throw new Exception("Chỉ chèn được ảnh PNG, JPG, BMP hoặc TIFF.");
+    if (!new[] { "png", "jpg", "jpeg", "bmp", "tif", "tiff" }.Contains(ext)) throw new Exception(T("Chỉ chèn được ảnh PNG, JPG, BMP hoặc TIFF.", "Only PNG, JPG, BMP or TIFF pictures can be inserted."));
     var bytes = Convert.FromBase64String((string)op["data"]);
     var file = Path.Combine(Path.GetTempPath(), "orca-rpt-" + Guid.NewGuid().ToString("N") + "." + ext);
     File.WriteAllBytes(file, bytes);
@@ -965,10 +979,10 @@ partial class Doc {
     var name = ((string)op["name"]).Trim();
     var text = (string)op["text"] ?? "";
     if (!System.Text.RegularExpressions.Regex.IsMatch(name, "^[A-Za-z_][A-Za-z0-9_]*$"))
-      throw new Exception("Tên công thức chỉ gồm chữ không dấu, số và dấu _, không bắt đầu bằng số.");
+      throw new Exception(T("Tên công thức chỉ gồm chữ không dấu, số và dấu _, không bắt đầu bằng số.", "A formula name may hold only unaccented letters, digits and _, and cannot start with a digit."));
     foreach (var f in Formulas())
-      if (string.Equals(f.Name, name, StringComparison.OrdinalIgnoreCase)) throw new Exception("Đã có công thức tên " + f.Name + ".");
-    RequireCompiles(text, "Công thức");
+      if (string.Equals(f.Name, name, StringComparison.OrdinalIgnoreCase)) throw new Exception(T("Đã có công thức tên ", "There is already a formula named ") + f.Name + ".");
+    RequireCompiles(text, T("Công thức", "Formula"));
     touched.Formulas.Add(name);
     return new Step {
       Do = () => { data.FormulaFieldController.Add(new FormulaFieldClass { Name = name, Text = text, Syntax = CrFormulaSyntaxEnum.crFormulaSyntaxCrystal }); broken = null; },
@@ -978,25 +992,25 @@ partial class Doc {
   void RemoveFormula(string name) {
     foreach (ISCRField f in data.DataDefinition.FormulaFields)
       if (f.Name == name) { data.FormulaFieldController.Remove(f); return; }
-    throw new Exception("Formula not found: " + name);
+    throw new Exception(T("Không tìm thấy công thức ", "Formula not found: ") + name);
   }
 
   Step PlanFormulaDelete(Dict op, Touched touched) {
     var name = (string)op["name"];
     var f = FindFormula(name);
-    if (f == null) throw new Exception("Formula not found: " + name);
+    if (f == null) throw new Exception(T("Không tìm thấy công thức ", "Formula not found: ") + name);
     var total = RunningNaming("{@" + name + "}");
-    if (total != null) throw new Exception("Running total #" + total + " đang dùng @" + name + ".");
+    if (total != null) throw new Exception("Running total #" + total + T(" đang dùng @", " uses @") + name + ".");
     // Crystal would quietly delete every field that shows it.
     // UseCount is only counted when a report opens: a field placed since then is found on the page.
     if (f.UseCount > 0 || AllObjects().Select(ObjectInfo).Any(o => new[] { "ds", "text" }.Any(k => o.ContainsKey(k) && Names((string)o[k], "{@" + name + "}"))))
-      throw new Exception("Công thức @" + name + " đang được dùng trên report. Hãy xóa các field dùng nó trước.");
+      throw new Exception(T("Công thức @" + name + " đang được dùng trên report. Hãy xóa các field dùng nó trước.", "Formula @" + name + " is used on the report. Delete the fields that use it first."));
     var form = "{@" + name + "}";
     // Crystal lists a formula that does not compile twice, and removing it is not reliable.
-    if (Broken().Contains(f.FormulaForm)) throw new Exception("Công thức @" + name + " đang lỗi nên Crystal không xóa được an toàn. Hãy sửa cho đúng (hoặc để trống) rồi xóa.");
+    if (Broken().Contains(f.FormulaForm)) throw new Exception(T("Công thức @" + name + " đang lỗi nên Crystal không xóa được an toàn. Hãy sửa cho đúng (hoặc để trống) rồi xóa.", "Formula @" + name + " has an error, so Crystal cannot delete it safely. Fix it (or empty it), then delete it."));
     foreach (var g in Formulas())
       if (g.Name != name && (g.Text ?? "").IndexOf(form, StringComparison.OrdinalIgnoreCase) >= 0)
-        throw new Exception("Công thức @" + g.Name + " đang dùng @" + name + ".");
+        throw new Exception(T("Công thức @" + g.Name + " đang dùng @", "Formula @" + g.Name + " uses @") + name + ".");
     touched.Formulas.Add(name);
     // Other uses (conditions, record selection, sorting) only show when saving, so a trial save decides,
     // and undo returns to the copy saved just before.
@@ -1015,7 +1029,7 @@ partial class Doc {
         }
         catch {
           Load(snapshot);
-          throw new Exception("Không xóa được @" + name + ": nó còn được dùng ở chỗ khác (điều kiện định dạng, bộ lọc hoặc sắp xếp).");
+          throw new Exception(T("Không xóa được @" + name + ": nó còn được dùng ở chỗ khác (điều kiện định dạng, bộ lọc hoặc sắp xếp).", "Cannot delete @" + name + ": it is still used elsewhere (a formatting condition, a selection formula or a sort)."));
         }
         finally { try { File.Delete(trial); } catch { } }
         broken = null;
@@ -1041,9 +1055,9 @@ partial class Doc {
         case "style": drawing.LineStyle = (CrLineStyleEnum)Convert.ToInt32(v); break;
         case "sup": o.Format.EnableSuppress = (bool)v; break;
         case "rot": {
-          if (text == null && field == null) throw new Exception("Chỉ text và field mới xoay được.");
+          if (text == null && field == null) throw new Exception(T("Chỉ text và field mới xoay được.", "Only text objects and fields can be rotated."));
           var angle = Convert.ToInt32(v); // Crystal's own numbers: 0, 1 = 90 degrees, 2 = 270 degrees
-          if (angle < 0 || angle > 2) throw new Exception("Chỉ xoay được 0°, 90° hoặc 270°.");
+          if (angle < 0 || angle > 2) throw new Exception(T("Chỉ xoay được 0°, 90° hoặc 270°.", "Rotation can only be 0°, 90° or 270°."));
           o.Format.TextRotationAngle = (CrTextRotationAngleEnum)angle;
           break;
         }
@@ -1063,7 +1077,7 @@ partial class Doc {
         }
         case "ccolor": {
           // Crystal keeps this only on fields: on text objects it is dropped when saved.
-          if (field == null) throw new Exception("Màu theo điều kiện chỉ dùng được cho field.");
+          if (field == null) throw new Exception(T("Màu theo điều kiện chỉ dùng được cho field.", "A conditional font color works on fields only."));
           var list = field.FontColor.ConditionFormulas;
           if (string.IsNullOrWhiteSpace((string)v)) list.RemoveFormula(CrFontColorConditionFormulaTypeEnum.crFontColorConditionFormulaTypeColor);
           else list[CrFontColorConditionFormulaTypeEnum.crFontColorConditionFormulaTypeColor] = Condition((string)v);

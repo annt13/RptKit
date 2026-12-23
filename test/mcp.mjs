@@ -10,6 +10,9 @@ import { Host } from '../src/host.mjs'
 import { ask, hideSources } from '../src/session.mjs'
 import { ACCESS, accessMaker, tablesOf } from './data.mjs'
 
+// The messages checked below are the Vietnamese ones.
+process.env.RPTKIT_LANG = 'vi'
+
 const source = process.argv[2]
 const base = mkdtempSync(join(tmpdir(), 'rptmcp-'))
 const root = join(base, 'root'), second = join(base, 'second'), outside = join(base, 'outside'), backups = join(base, 'backups'), temp = join(base, 'temp')

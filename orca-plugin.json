@@ -2,7 +2,7 @@
   "manifestVersion": 2,
   "id": "rpt-kit",
   "name": "RptKit",
-  "version": "0.1.1",
+  "version": "0.2.0",
   "description": "Editor for Crystal Reports (.rpt) files. Needs Windows and the 64-bit Crystal Reports runtime. Not affiliated with SAP.",
   "engines": { "orca": ">=1.4.248" },
   "execution": "trusted-worker",

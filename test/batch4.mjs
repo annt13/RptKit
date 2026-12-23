@@ -6,6 +6,9 @@ import { copyFileSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from 'n
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
+// The messages checked below are the Vietnamese ones.
+process.env.RPTKIT_LANG = 'vi'
+
 const [folder, count = '100', shard = '0/1'] = process.argv.slice(2)
 const [part, parts] = shard.split('/').map(Number)
 const all = readdirSync(folder).filter((f) => /\.rpt$/i.test(f)).sort()

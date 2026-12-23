@@ -8,6 +8,10 @@ import { join } from 'node:path'
 import { createBatch } from '../src/batch.mjs'
 import { Session, createWorkspace } from '../src/session.mjs'
 import { createUnsaved } from '../src/unsaved.mjs'
+import { setLang } from '../src/lang.mjs'
+
+// The messages checked below are the Vietnamese ones.
+setLang('vi')
 
 const [folder, count = '90', shard = '0/1'] = process.argv.slice(2)
 const [part, parts] = shard.split('/').map(Number)

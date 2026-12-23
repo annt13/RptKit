@@ -73,18 +73,18 @@ partial class Doc {
 
   static int Side(object v) {
     var n = Convert.ToDouble(v);
-    if (!(n >= MinSide && n <= MaxSide)) throw new Exception("Khổ giấy phải từ 2 đến 120 cm mỗi chiều.");
+    if (!(n >= MinSide && n <= MaxSide)) throw new Exception(T("Khổ giấy phải từ 2 đến 120 cm mỗi chiều.", "Each side of the paper must be between 2 and 120 cm."));
     return (int)Math.Round(n);
   }
 
   /// { paper: "A4"|"A5"|"A3"|"Letter"|"custom" (with w, h), orient: 1|2, margins: [left, top, right, bottom] }
   Step PlanPage(Dict op, Touched touched) {
-    if (scope != null) throw new Exception("Khổ giấy thuộc report chính. Hãy về report chính để đổi.");
+    if (scope != null) throw new Exception(T("Khổ giấy thuộc report chính. Hãy về report chính để đổi.", "Page setup belongs to the main report. Go to the main report to change it."));
     var was = ReadPage();
     var paper = op.ContainsKey("paper") ? (string)op["paper"] : null;
     var orient = Int(op, "orient", 0);
-    if (orient != 0 && orient != 1 && orient != 2) throw new Exception("Hướng giấy không hợp lệ.");
-    if (paper != null && paper != "custom" && !Papers.ContainsKey(paper)) throw new Exception("Không có khổ giấy " + paper + ".");
+    if (orient != 0 && orient != 1 && orient != 2) throw new Exception(T("Hướng giấy không hợp lệ.", "Invalid page orientation."));
+    if (paper != null && paper != "custom" && !Papers.ContainsKey(paper)) throw new Exception(T("Không có khổ giấy ", "Unknown paper size ") + paper + ".");
 
     // The page asked for, to check the margins against and to compare with what Crystal saved.
     int width = was.Width, height = was.Height;
@@ -105,7 +105,7 @@ partial class Doc {
     var newMargins = false;
     if (op.ContainsKey("margins")) {
       var list = ((IList)op["margins"]).Cast<object>().Select(Convert.ToDouble).ToArray();
-      if (list.Length != 4 || list.Any(x => !(x >= 0 && x <= MaxSide))) throw new Exception("Lề phải là số không âm.");
+      if (list.Length != 4 || list.Any(x => !(x >= 0 && x <= MaxSide))) throw new Exception(T("Lề phải là số không âm.", "Margins must be numbers that are not negative."));
       var next = list.Select(x => (int)Math.Round(x)).ToArray();
       newMargins = !next.SequenceEqual(margins);
       margins = next;
@@ -113,8 +113,8 @@ partial class Doc {
     var newSize = standard ? Papers[paper] != (CrPaperSizeEnum)was.Paper || was.Custom || orient != 0 && orient != was.Orient
       : width != was.Width || height != was.Height;
     if (!newSize && !newMargins) return new Step { Do = () => { }, Undo = () => { } };
-    if (margins[0] + margins[2] > width - MinPrint) throw new Exception("Lề trái và phải quá rộng so với khổ giấy.");
-    if (margins[1] + margins[3] > height - MinPrint) throw new Exception("Lề trên và dưới quá rộng so với khổ giấy.");
+    if (margins[0] + margins[2] > width - MinPrint) throw new Exception(T("Lề trái và phải quá rộng so với khổ giấy.", "The left and right margins are too wide for the paper."));
+    if (margins[1] + margins[3] > height - MinPrint) throw new Exception(T("Lề trên và dưới quá rộng so với khổ giấy.", "The top and bottom margins are too wide for the paper."));
 
     var layout = "";
     Action change = () => {
@@ -151,13 +151,13 @@ partial class Doc {
       var now = ReadPage();
       // A few twips are lost in rounding inside Crystal.
       Func<int, int, bool> near = (x, y) => Math.Abs(x - y) <= 6;
-      if (newSize && (!near(now.Width, width) || !near(now.Height, height))) throw new Exception("Crystal không giữ được khổ giấy này.");
+      if (newSize && (!near(now.Width, width) || !near(now.Height, height))) throw new Exception(T("Crystal không giữ được khổ giấy này.", "Crystal did not keep this paper size."));
       if (newMargins && !(near(now.Left, margins[0]) && near(now.Top, margins[1]) && near(now.Right, margins[2]) && near(now.Bottom, margins[3])))
-        throw new Exception("Crystal không giữ được lề này.");
+        throw new Exception(T("Crystal không giữ được lề này.", "Crystal did not keep these margins."));
       if (!newMargins && !(near(now.Left, was.Left) && near(now.Top, was.Top) && near(now.Right, was.Right) && near(now.Bottom, was.Bottom)))
-        throw new Exception("Crystal tự đổi lề khi đổi khổ giấy này.");
-      if ((now.Driver == "DISPLAY") != (was.Driver == "DISPLAY")) throw new Exception("Crystal tự đổi tùy chọn No Printer.");
-      if (Layout() != layout) throw new Exception("Crystal tự dời hoặc đổi cỡ đối tượng khi đổi trang.");
+        throw new Exception(T("Crystal tự đổi lề khi đổi khổ giấy này.", "Crystal changed the margins by itself when changing this paper size."));
+      if ((now.Driver == "DISPLAY") != (was.Driver == "DISPLAY")) throw new Exception(T("Crystal tự đổi tùy chọn No Printer.", "Crystal changed the No Printer option by itself."));
+      if (Layout() != layout) throw new Exception(T("Crystal tự dời hoặc đổi cỡ đối tượng khi đổi trang.", "Crystal moved or resized objects by itself when changing the page."));
     };
     return Structural(touched, true, change, verify);
   }

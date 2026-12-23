@@ -3,6 +3,7 @@ import { spawn } from 'node:child_process'
 import { existsSync } from 'node:fs'
 import { createInterface } from 'node:readline'
 import { fileURLToPath } from 'node:url'
+import { getLang, t } from './lang.mjs'
 
 export const exe = fileURLToPath(new URL('../bin/rpt-host.exe', import.meta.url))
 
@@ -18,8 +19,8 @@ export class Host {
   }
 
   start(log) {
-    if (process.platform !== 'win32') throw new Error('Crystal Reports chỉ chạy trên Windows.')
-    if (!existsSync(exe)) throw new Error('Thiếu bin/rpt-host.exe. Chạy host/build.ps1.')
+    if (process.platform !== 'win32') throw new Error(t('Crystal Reports chỉ chạy trên Windows.', 'Crystal Reports runs on Windows only.'))
+    if (!existsSync(exe)) throw new Error(t('Thiếu bin/rpt-host.exe. Chạy host/build.ps1.', 'bin/rpt-host.exe is missing. Run host/build.ps1.'))
     const child = spawn(exe, { windowsHide: true, stdio: ['pipe', 'pipe', 'pipe'], env: { ...process.env, ...this.env } })
     this.child = child
     createInterface({ input: child.stdout }).on('line', (line) => {
@@ -32,11 +33,11 @@ export class Host {
     const ended = (why) => {
       if (this.child !== child) return
       this.child = null
-      for (const done of this.waiting.values()) done({ error: `Crystal dừng đột ngột (${why}). Kiểm tra Crystal runtime 64-bit.`, crashed: true })
+      for (const done of this.waiting.values()) done({ error: t(`Crystal dừng đột ngột (${why}). Kiểm tra Crystal runtime 64-bit.`, `Crystal stopped unexpectedly (${why}). Check the 64-bit Crystal runtime.`), crashed: true })
       this.waiting.clear()
     }
     child.on('error', (e) => ended(e.message))
-    child.on('exit', (code) => ended(`mã ${code}`))
+    child.on('exit', (code) => ended(t(`mã ${code}`, `code ${code}`)))
   }
 
   send(log, cmd, args, timeoutMs = 0) {
@@ -46,7 +47,7 @@ export class Host {
       const id = ++this.nextId
       const timer = timeoutMs && setTimeout(() => child.kill(), timeoutMs)
       this.waiting.set(id, (message) => { clearTimeout(timer); resolve(message) })
-      child.stdin.write(`${JSON.stringify({ ...args, id, cmd })}\n`)
+      child.stdin.write(`${JSON.stringify({ ...args, id, cmd, lang: getLang() })}\n`)
     })
   }
 

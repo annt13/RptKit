@@ -4,13 +4,14 @@ import { randomUUID } from 'node:crypto'
 import { mkdir, readFile, readdir, rm, stat, writeFile } from 'node:fs/promises'
 import { join, relative } from 'node:path'
 import { createBackups, defaultBackupRoot, hashOf, renameRetry } from './backups.mjs'
+import { t } from './lang.mjs'
 import { Session, createWorkspace, isReadOnly, replaceFile, sweepWorkspaces } from './session.mjs'
 import { createUnsaved } from './unsaved.mjs'
 
 const MAX_FILES = 10_000
 const SHOWN = 40 // change lines kept per file
 const RECYCLE = 60 // files a host handles before it is replaced, to keep its memory small
-const HELD = 'Đang mở trong editor và có sửa chưa lưu.'
+const held = () => t('Đang mở trong editor và có sửa chưa lưu.', 'Open in the editor with unsaved changes.')
 
 // ---- choosing files ----
 
@@ -41,7 +42,7 @@ export async function listFiles(folder, { pattern = '*.rpt', recursive = true } 
   async function walk(dir, top) {
     let entries
     try { entries = await readdir(dir, { withFileTypes: true }) } catch (e) {
-      if (top) throw new Error(e.code === 'ENOENT' ? 'Không tìm thấy thư mục này.' : `Không đọc được thư mục: ${e.code ?? e.message}`)
+      if (top) throw new Error(e.code === 'ENOENT' ? t('Không tìm thấy thư mục này.', 'Folder not found.') : t(`Không đọc được thư mục: ${e.code ?? e.message}`, `Could not read the folder: ${e.code ?? e.message}`))
       return
     }
     for (const e of entries.sort((a, b) => a.name.localeCompare(b.name))) {
@@ -52,54 +53,57 @@ export async function listFiles(folder, { pattern = '*.rpt', recursive = true } 
     }
   }
   await walk(folder, true)
-  if (out.length > MAX_FILES) throw new Error(`Thư mục có hơn ${MAX_FILES} report. Hãy chọn thư mục nhỏ hơn hoặc lọc theo tên.`)
+  if (out.length > MAX_FILES) throw new Error(t(`Thư mục có hơn ${MAX_FILES} report. Hãy chọn thư mục nhỏ hơn hoặc lọc theo tên.`, `The folder holds more than ${MAX_FILES} reports. Choose a smaller folder or filter by name.`))
   return out
 }
 
 // ---- what to change ----
 
 const string = (v, what) => {
-  if (typeof v !== 'string' || v === '') throw new Error(`Thiếu ${what}.`)
+  if (typeof v !== 'string' || v === '') throw new Error(t(`Thiếu ${what}.`, `Missing ${what}.`))
   return v
 }
 const PROPS = { sup: 'boolean', grow: 'boolean', b: 'boolean', i: 'boolean', u: 'boolean', color: 'string', bg: 'string', bc: 'string', font: 'string', csup: 'string', size: 'number', al: 'number', x: 'number', y: 'number', w: 'number', h: 'number', fmt: 'object' }
-const PROP_NAMES = { sup: 'ẩn', grow: 'tự giãn', b: 'đậm', i: 'nghiêng', u: 'gạch chân', color: 'màu chữ', bg: 'màu nền', bc: 'màu viền', font: 'font', csup: 'điều kiện ẩn', size: 'cỡ chữ', al: 'căn lề', x: 'trái', y: 'trên', w: 'rộng', h: 'cao', fmt: 'định dạng' }
+const propName = (key) => t(
+  { sup: 'ẩn', grow: 'tự giãn', b: 'đậm', i: 'nghiêng', u: 'gạch chân', color: 'màu chữ', bg: 'màu nền', bc: 'màu viền', font: 'font', csup: 'điều kiện ẩn', size: 'cỡ chữ', al: 'căn lề', x: 'trái', y: 'trên', w: 'rộng', h: 'cao', fmt: 'định dạng' },
+  { sup: 'suppress', grow: 'can grow', b: 'bold', i: 'italic', u: 'underline', color: 'font color', bg: 'background color', bc: 'border color', font: 'font', csup: 'suppress condition', size: 'font size', al: 'alignment', x: 'left', y: 'top', w: 'width', h: 'height', fmt: 'format' }
+)[key]
 /** A value as a person reads it. */
-const shown = (key, v) => (typeof v === 'boolean' ? (v ? 'bật' : 'tắt') : key === 'al' ? ['theo kiểu dữ liệu', 'trái', 'giữa', 'phải', 'đều'][v] ?? v : typeof v === 'string' ? `"${short(v)}"` : short(JSON.stringify(v)))
+const shown = (key, v) => (typeof v === 'boolean' ? (v ? t('bật', 'on') : t('tắt', 'off')) : key === 'al' ? t(['theo kiểu dữ liệu', 'trái', 'giữa', 'phải', 'đều'], ['default', 'left', 'centered', 'right', 'justified'])[v] ?? v : typeof v === 'string' ? `"${short(v)}"` : short(JSON.stringify(v)))
 
 /** Refuses a list of changes that cannot mean anything, before any file is opened. */
 export function validate(changes, condition = {}) {
-  if (!Array.isArray(changes) || !changes.length) throw new Error('Chưa chọn thay đổi nào.')
+  if (!Array.isArray(changes) || !changes.length) throw new Error(t('Chưa chọn thay đổi nào.', 'No change selected.'))
   for (const c of changes) {
     switch (c?.type) {
       case 'replaceText': case 'replaceFormula':
-        string(c.find, 'chữ cần tìm')
-        if (typeof c.replace !== 'string') throw new Error('Thiếu chữ thay thế.')
-        if (c.type === 'replaceText' && /[{}\r\n]/.test(c.find + c.replace)) throw new Error('Tìm và thay trong text không dùng được dấu { } hoặc xuống dòng: field nhúng được giữ nguyên.')
+        string(c.find, t('chữ cần tìm', 'the text to find'))
+        if (typeof c.replace !== 'string') throw new Error(t('Thiếu chữ thay thế.', 'Missing the replacement text.'))
+        if (c.type === 'replaceText' && /[{}\r\n]/.test(c.find + c.replace)) throw new Error(t('Tìm và thay trong text không dùng được dấu { } hoặc xuống dòng: field nhúng được giữ nguyên.', 'Find and replace in text objects cannot use { } or line breaks: embedded fields are kept as they are.'))
         break
       case 'font':
-        if (!c.name && c.size === undefined) throw new Error('Hãy nhập font hoặc cỡ chữ mới.')
-        if (c.size !== undefined && !(c.size >= 1 && c.size <= 200)) throw new Error('Cỡ chữ phải từ 1 đến 200.')
+        if (!c.name && c.size === undefined) throw new Error(t('Hãy nhập font hoặc cỡ chữ mới.', 'Enter a new font or font size.'))
+        if (c.size !== undefined && !(c.size >= 1 && c.size <= 200)) throw new Error(t('Cỡ chữ phải từ 1 đến 200.', 'Font size must be between 1 and 200.'))
         break
       case 'schema':
-        if (!/\.(xsd|xml)$/i.test(string(c.path, 'đường dẫn file schema'))) throw new Error('File schema phải là .xsd hoặc .xml.')
+        if (!/\.(xsd|xml)$/i.test(string(c.path, t('đường dẫn file schema', 'the schema file path')))) throw new Error(t('File schema phải là .xsd hoặc .xml.', 'The schema file must be .xsd or .xml.'))
         break
       case 'props': {
-        string(c.match, 'tên đối tượng (dùng được * và ?)')
+        string(c.match, t('tên đối tượng (dùng được * và ?)', 'the object name (* and ? allowed)'))
         const set = Object.entries(c.set ?? {})
-        if (!set.length) throw new Error('Chưa chọn thuộc tính cần đặt.')
+        if (!set.length) throw new Error(t('Chưa chọn thuộc tính cần đặt.', 'No property to set was selected.'))
         for (const [key, value] of set) {
-          if (!Object.hasOwn(PROPS, key)) throw new Error(`Không đặt hàng loạt được thuộc tính "${key}".`)
-          if (typeof value !== PROPS[key]) throw new Error(`Giá trị của "${key}" sai kiểu.`)
+          if (!Object.hasOwn(PROPS, key)) throw new Error(t(`Không đặt hàng loạt được thuộc tính "${key}".`, `Property "${key}" cannot be set in a batch.`))
+          if (typeof value !== PROPS[key]) throw new Error(t(`Giá trị của "${key}" sai kiểu.`, `The value of "${key}" has the wrong type.`))
         }
         break
       }
-      default: throw new Error(`Không biết loại thay đổi "${c?.type}".`)
+      default: throw new Error(t(`Không biết loại thay đổi "${c?.type}".`, `Unknown change type "${c?.type}".`))
     }
   }
   for (const [key, value] of Object.entries(condition)) {
-    if (!['text', 'font', 'field'].includes(key)) throw new Error(`Không biết điều kiện "${key}".`)
-    if (typeof value !== 'string') throw new Error('Điều kiện phải là chữ.')
+    if (!['text', 'font', 'field'].includes(key)) throw new Error(t(`Không biết điều kiện "${key}".`, `Unknown condition "${key}".`))
+    if (typeof value !== 'string') throw new Error(t('Điều kiện phải là chữ.', 'A condition must be text.'))
   }
 }
 
@@ -107,8 +111,9 @@ const fold = (s) => String(s ?? '').normalize('NFC').toLocaleLowerCase('vi')
 
 /** Every format a text or field shows, as [font, size, bold, italic, underline]. */
 const runsOf = (o) => o.runs ?? (o.font === undefined ? [] : [[o.font, o.size, o.b, o.i, o.u]])
-const format = ([name, size, b, i, u]) => `${name} ${size}${b ? ' đậm' : ''}${i ? ' nghiêng' : ''}${u ? ' gạch chân' : ''}`
-const formats = (runs) => runs.slice(0, 6).map(format).join('; ') + (runs.length > 6 ? `; … (${runs.length} định dạng)` : '')
+const format = ([name, size, b, i, u]) => `${name} ${size}${b ? t(' đậm', ' bold') : ''}${i ? t(' nghiêng', ' italic') : ''}${u ? t(' gạch chân', ' underline') : ''}`
+const formatCount = (n) => t(`(${n} định dạng)`, `(${n} formats)`)
+const formats = (runs) => runs.slice(0, 6).map(format).join('; ') + (runs.length > 6 ? `; … ${formatCount(runs.length)}` : '')
 
 /** `models`: the report first, then its subreports. `places`: every place of them that can name a field. */
 function matches(models, places, { text, font, field }) {
@@ -189,9 +194,9 @@ async function applyChange(session, change, scope, model, log) {
       if (runs.length === 1) line += `${format(runs[0])} → ${format(next[0])}`
       else {
         const sizes = [...new Set(runs.map((r) => r[1]))]
-        const mixed = change.size !== undefined && sizes.length > 1 ? `đang trộn cỡ chữ ${sizes.join(', ')}` : 'đối tượng có nhiều định dạng'
-        const list = runs.map((r, i) => (changed[i] ? `${format(r)} → ${format(next[i])}` : `${format(r)} giữ nguyên`))
-        line += `(${mixed}) ${list.slice(0, 6).join('; ')}${list.length > 6 ? `; … (${list.length} định dạng)` : ''}`
+        const mixed = change.size !== undefined && sizes.length > 1 ? t(`đang trộn cỡ chữ ${sizes.join(', ')}`, `mixed font sizes ${sizes.join(', ')}`) : t('đối tượng có nhiều định dạng', 'the object has several formats')
+        const list = runs.map((r, i) => (changed[i] ? `${format(r)} → ${format(next[i])}` : `${format(r)} ${t('giữ nguyên', 'unchanged')}`))
+        line += `(${mixed}) ${list.slice(0, 6).join('; ')}${list.length > 6 ? `; … ${formatCount(list.length)}` : ''}`
       }
       const runFont = { ...(change.from && { from: change.from }), ...(change.name && { name: change.name }), ...(change.size !== undefined && { size: change.size }) }
       await attempt({ op: 'set', name: o.name, props: { runFont } }, line)
@@ -203,37 +208,40 @@ async function applyChange(session, change, scope, model, log) {
       const line = `${what}: ${around(text, r.next)}`
       // Old reports often hold formulas that never compiled here (the application fills them in).
       // Say so, rather than blame the replacement.
-      if (name && (await problem(session, text, name, scope))) return log.refuse(`${line}: công thức này vốn đã lỗi trên máy này nên không sửa hàng loạt được`)
+      if (name && (await problem(session, text, name, scope))) return log.refuse(`${line}: ${t('công thức này vốn đã lỗi trên máy này nên không sửa hàng loạt được', 'this formula already fails on this computer, so it cannot be changed in a batch')}`)
       await attempt(op(r.next), line)
     }
-    for (const f of [...model.formulas]) await each(f.text, `Công thức @${where(f.name)}`, (text) => ({ op: 'formula', name: f.name, text }), f.name)
-    await each(model.data.filter, where('Lọc dòng'), (text) => ({ op: 'filter', text }))
-    await each(model.data.groupFilter, where('Lọc nhóm'), (text) => ({ op: 'filter', group: true, text }))
+    for (const f of [...model.formulas]) await each(f.text, `${t('Công thức', 'Formula')} @${where(f.name)}`, (text) => ({ op: 'formula', name: f.name, text }), f.name)
+    await each(model.data.filter, where(t('Lọc dòng', 'Record selection formula')), (text) => ({ op: 'filter', text }))
+    await each(model.data.groupFilter, where(t('Lọc nhóm', 'Group selection formula')), (text) => ({ op: 'filter', group: true, text }))
     for (const o of [...model.objects]) {
-      if (o.csup) await each(o.csup, `Điều kiện ẩn ${where(o.name)}`, (csup) => ({ op: 'set', name: o.name, props: { csup } }))
-      if (o.ccolor) await each(o.ccolor, `Màu theo điều kiện ${where(o.name)}`, (ccolor) => ({ op: 'set', name: o.name, props: { ccolor } }))
+      if (o.csup) await each(o.csup, `${t('Điều kiện ẩn', 'Suppress condition')} ${where(o.name)}`, (csup) => ({ op: 'set', name: o.name, props: { csup } }))
+      if (o.ccolor) await each(o.ccolor, `${t('Màu theo điều kiện', 'Conditional font color')} ${where(o.name)}`, (ccolor) => ({ op: 'set', name: o.name, props: { ccolor } }))
     }
-    for (const s of [...model.sections]) if (s.csup) await each(s.csup, `Điều kiện ẩn section ${where(s.name)}`, (csup) => ({ op: 'section', name: s.name, csup }))
+    for (const s of [...model.sections]) if (s.csup) await each(s.csup, `${t('Điều kiện ẩn section', 'Section suppress condition')} ${where(s.name)}`, (csup) => ({ op: 'section', name: s.name, csup }))
     for (const r of [...(model.data.running ?? [])]) {
-      for (const [key, what] of [['eval', 'điều kiện tính'], ['reset', 'điều kiện đặt lại']]) {
+      for (const [key, what] of [['eval', t('điều kiện tính', 'evaluate condition')], ['reset', t('điều kiện đặt lại', 'reset condition')]]) {
         const c = r[key]
         if (c?.formula) await each(c.formula, `Running total #${where(r.name)}, ${what}`, (formula) => ({ op: 'runningEdit', name: r.name, [key]: { t: c.t, formula } }))
       }
     }
     // A match this cannot rewrite must still be told: the file is not "unchanged" for the person.
     const places = await placesOf(session, scope)
-    if (!places) log.note(`${scope ? `Subreport ${scope}: ` : ''}không đọc được hết các chỗ dùng công thức, nên có thể còn "${short(change.find)}" ở chỗ chưa kiểm tra`)
+    if (!places) log.note(`${scope ? `Subreport ${scope}: ` : ''}${t(`không đọc được hết các chỗ dùng công thức, nên có thể còn "${short(change.find)}" ở chỗ chưa kiểm tra`, `not every place that uses formulas could be read, so "${short(change.find)}" may remain in a place not checked`)}`)
     for (const p of places ?? []) {
-      if (!p.edit && replaceAll(p.text, change.find, '', matchCase).count) log.note(`Còn "${short(change.find)}" ở ${scope ? `${scope} › ` : ''}${p.label}: không sửa hàng loạt được`)
+      if (!p.edit && replaceAll(p.text, change.find, '', matchCase).count) {
+        const at = `${scope ? `${scope} › ` : ''}${p.label}`
+        log.note(t(`Còn "${short(change.find)}" ở ${at}: không sửa hàng loạt được`, `"${short(change.find)}" remains in ${at}: it cannot be changed in a batch`))
+      }
     }
   } else if (change.type === 'schema') {
     const tables = model.data.tables
     // The host would swap a database connection for the file; only the editor's Data tab may do that.
-    if (tables.some((t) => !t.xml)) throw new Error(`${scope ? `Subreport ${scope}: ` : ''}Report có bảng không phải kiểu dataset (XML). Hãy đổi kết nối trong editor.`)
+    if (tables.some((t) => !t.xml)) throw new Error(`${scope ? `Subreport ${scope}: ` : ''}${t('Report có bảng không phải kiểu dataset (XML). Hãy đổi kết nối trong editor.', 'The report has tables that are not from a dataset (XML). Change the connection in the editor.')}`)
     if (!tables.length || tables.every((t) => t.at.toLowerCase() === change.path.toLowerCase())) return
     try {
       await session.edit([{ op: 'schema', path: change.path }], scope).then((p) => Object.assign(model, p.model))
-      log.change(`${scope ? `${scope} › ` : ''}Schema của ${tables.length} bảng → ${change.path}`)
+      log.change(`${scope ? `${scope} › ` : ''}${t(`Schema của ${tables.length} bảng`, `Schema of ${tables.length} table(s)`)} → ${change.path}`)
     } catch (e) {
       // A report must not end up with half of its parts on the new schema.
       throw new Error(`${scope ? `Subreport ${scope}: ` : ''}${e.message}`)
@@ -252,9 +260,9 @@ async function applyChange(session, change, scope, model, log) {
       }
       if (!Object.keys(props).length) continue
       const textual = ['font', 'size', 'b', 'i', 'u'].filter((k) => k in props)
-      if (textual.length && o.font === undefined) { log.refuse(`${where(o.name)}: đối tượng này không có chữ`); continue }
-      const mixed = textual.length && o.runs ? ` (đối tượng có nhiều định dạng: ${formats(o.runs)}; tất cả nhận giá trị mới)` : ''
-      await attempt({ op: 'set', name: o.name, props }, `${where(o.name)}: ${Object.keys(props).map((k) => `${PROP_NAMES[k]} → ${shown(k, props[k])}`).join(', ')}${mixed}`)
+      if (textual.length && o.font === undefined) { log.refuse(`${where(o.name)}: ${t('đối tượng này không có chữ', 'this object has no text')}`); continue }
+      const mixed = textual.length && o.runs ? t(` (đối tượng có nhiều định dạng: ${formats(o.runs)}; tất cả nhận giá trị mới)`, ` (the object has several formats: ${formats(o.runs)}; all of them get the new value)`) : ''
+      await attempt({ op: 'set', name: o.name, props }, `${where(o.name)}: ${Object.keys(props).map((k) => `${propName(k)} → ${shown(k, props[k])}`).join(', ')}${mixed}`)
     }
   }
 }
@@ -286,14 +294,14 @@ export async function changeReport(path, { host, workspace, backups, changes, co
   const row = { status: 'nochange', changes: [], count: 0, notes: [] }
   let session
   try {
-    if (await isReadOnly(path)) return { ...row, status: 'skip', notes: ['File đang đặt chỉ đọc.'] }
+    if (await isReadOnly(path)) return { ...row, status: 'skip', notes: [t('File đang đặt chỉ đọc.', 'The file is read-only.')] }
     try {
       session = await Session.open(path, { host, workspace, backups })
     } catch (e) {
-      return { ...row, status: 'unopenable', notes: [`Crystal không mở được: ${e.message}`] }
+      return { ...row, status: 'unopenable', notes: [t(`Crystal không mở được: ${e.message}`, `Crystal cannot open it: ${e.message}`)] }
     }
     row.hash = session.hash
-    if (expected && expected !== session.hash) return { ...row, status: 'skip', notes: ['File đã đổi sau khi chạy thử. Hãy chạy thử lại.'] }
+    if (expected && expected !== session.hash) return { ...row, status: 'skip', notes: [t('File đã đổi sau khi chạy thử. Hãy chạy thử lại.', 'The file changed after the dry run. Run it again.')] }
     const main = await session.model()
     const scopes = ['', ...main.data.subs]
     const models = [main]
@@ -307,13 +315,13 @@ export async function changeReport(path, { host, workspace, backups, changes, co
     }
     // "Uses no such field" cannot be said of a report that was not read through.
     if (condition && Object.values(condition).some(Boolean) && !matches(models, places, condition)) {
-      return unread ? { ...row, status: 'skip', notes: ['Không đọc được hết các chỗ dùng field của file này, nên không biết có khớp điều kiện không.'] } : { ...row, status: 'filtered' }
+      return unread ? { ...row, status: 'skip', notes: [t('Không đọc được hết các chỗ dùng field của file này, nên không biết có khớp điều kiện không.', 'Not every place that uses fields could be read in this file, so it is unknown whether it matches the condition.')] } : { ...row, status: 'filtered' }
     }
     const log = {
       refused: 0, left: 0,
       change(line) { row.count++; if (row.changes.length < SHOWN) row.changes.push(line) },
       note(line) { this.left++; if (row.notes.length < SHOWN) row.notes.push(line) },
-      refuse(line) { this.refused++; if (row.notes.length < SHOWN) row.notes.push(`Bỏ qua ${line}`) }
+      refuse(line) { this.refused++; if (row.notes.length < SHOWN) row.notes.push(t(`Bỏ qua ${line}`, `Skipped ${line}`)) }
     }
     const formulas = changes.some((c) => c.type === 'replaceFormula')
     const before = []
@@ -321,12 +329,16 @@ export async function changeReport(path, { host, workspace, backups, changes, co
     for (const change of changes) for (const [i, s] of scopes.entries()) await applyChange(session, change, s, models[i], log)
     // The list is cut, so the count is told on its own.
     row.skipped = log.refused + log.left
-    if (row.skipped > row.notes.length) row.notes.push(`…và ${row.skipped - row.notes.length} mục bỏ qua nữa không liệt kê.`)
+    if (row.skipped > row.notes.length) {
+      const more = row.skipped - row.notes.length
+      row.notes.push(t(`…và ${more} mục bỏ qua nữa không liệt kê.`, `…and ${more} more skipped items not listed.`))
+    }
     if (!row.count) return { ...row, status: log.refused ? 'error' : log.left ? 'skip' : 'nochange' }
     if (formulas) {
       for (const [i, s] of scopes.entries()) {
         const worse = [...(await broken(session, s, await session.model(s)))].filter((n) => !before[i].has(n))
-        if (worse.length) throw new Error(`Công thức sẽ bị hỏng: ${worse.slice(0, 5).map((n) => `@${n}`).join(', ')}. Không lưu file này.`)
+        const names = worse.slice(0, 5).map((n) => `@${n}`).join(', ')
+        if (worse.length) throw new Error(t(`Công thức sẽ bị hỏng: ${names}. Không lưu file này.`, `Formulas would break: ${names}. This file is not saved.`))
       }
     }
     const bytes = await session.verified()
@@ -384,7 +396,7 @@ export function createBatch({ root = defaultBackupRoot(), hosts = 2, allow = asy
   async function one(path, expected, host, workspace, plan, write) {
     try {
       await allow(path)
-      if (await unsaved.holds(hashOf(await readFile(path)))) return { status: 'skip', changes: [], count: 0, held: true, notes: [HELD] }
+      if (await unsaved.holds(hashOf(await readFile(path)))) return { status: 'skip', changes: [], count: 0, held: true, notes: [held()] }
     } catch (e) {
       return { status: 'error', changes: [], count: 0, notes: [e.message] }
     }
@@ -409,7 +421,7 @@ export function createBatch({ root = defaultBackupRoot(), hosts = 2, allow = asy
   }
 
   const manifestPath = (id) => {
-    if (!/^[\w-]{1,80}$/.test(id)) throw new Error('Mã lần sửa không hợp lệ.')
+    if (!/^[\w-]{1,80}$/.test(id)) throw new Error(t('Mã lần sửa không hợp lệ.', 'Invalid batch id.'))
     return join(batches, id, 'manifest.json')
   }
   let writing = Promise.resolve()
@@ -427,7 +439,7 @@ export function createBatch({ root = defaultBackupRoot(), hosts = 2, allow = asy
   /** Writes the changes of a dry run. `only`: paths to limit it to. */
   async function apply(plan, { only, signal, onRow = () => {}, onTotal = () => {}, onBatch = () => {} } = {}) {
     const chosen = plan.rows.filter((r) => r.status === 'change' && (!only || only.includes(r.path)))
-    if (!chosen.length) throw new Error('Không có file nào để sửa.')
+    if (!chosen.length) throw new Error(t('Không có file nào để sửa.', 'There are no files to change.'))
     const stamp = new Date().toISOString().replace(/\D/g, '').slice(0, 14)
     const manifest = { id: `${stamp}-${randomUUID().slice(0, 8)}`, at: Date.now(), folder: plan.folder, changes: plan.changes, files: [] }
     await store(manifest)
@@ -451,7 +463,7 @@ export function createBatch({ root = defaultBackupRoot(), hosts = 2, allow = asy
         }
         entry.done = true
         // The file is replaced now: nothing after this may report it as failed.
-        return store(manifest).then(() => undefined, (e) => `Đã sửa file, nhưng không cập nhật được nhật ký (${e.code ?? e.message}). Vẫn khôi phục được.`)
+        return store(manifest).then(() => undefined, (e) => t(`Đã sửa file, nhưng không cập nhật được nhật ký (${e.code ?? e.message}). Vẫn khôi phục được.`, `The file was changed, but the log could not be updated (${e.code ?? e.message}). It can still be restored.`))
       })) }
       if (row.status === 'change') row.status = 'done'
       else if (row.status === 'nochange' || row.status === 'filtered') row.status = 'skip'
@@ -462,7 +474,7 @@ export function createBatch({ root = defaultBackupRoot(), hosts = 2, allow = asy
   }
 
   async function read(id) {
-    try { return JSON.parse(await readFile(manifestPath(id), 'utf8')) } catch { throw new Error('Không tìm thấy lần sửa hàng loạt này.') }
+    try { return JSON.parse(await readFile(manifestPath(id), 'utf8')) } catch { throw new Error(t('Không tìm thấy lần sửa hàng loạt này.', 'Batch run not found.')) }
   }
 
   /**
@@ -479,20 +491,20 @@ export function createBatch({ root = defaultBackupRoot(), hosts = 2, allow = asy
       try {
         await allow(entry.path)
         const now = hashOf(await readFile(entry.path))
-        if (now === entry.before) { row.notes.push('File đã đúng bản gốc.'); if (dry) row.status = 'skip' }
-        else if (now !== entry.after) { row.status = 'skip'; row.notes.push('File đã được sửa sau lần này nên không khôi phục đè lên.') }
-        else if (await unsaved.holds(now)) { row.status = 'skip'; row.held = true; row.notes.push(HELD) }
+        if (now === entry.before) { row.notes.push(t('File đã đúng bản gốc.', 'The file already matches the original.')); if (dry) row.status = 'skip' }
+        else if (now !== entry.after) { row.status = 'skip'; row.notes.push(t('File đã được sửa sau lần này nên không khôi phục đè lên.', 'The file was changed after this batch, so the original was not restored over it.')) }
+        else if (await unsaved.holds(now)) { row.status = 'skip'; row.held = true; row.notes.push(held()) }
         else {
           const original = await readFile(join(batches, id, entry.copy))
-          if (hashOf(original) !== entry.before) throw new Error('Bản sao lưu bị hỏng.')
+          if (hashOf(original) !== entry.before) throw new Error(t('Bản sao lưu bị hỏng.', 'The backup is damaged.'))
           if (dry) { rows.push(row); onRow(row); continue }
           await replaceFile(entry.path, original, now)
           // Restored already; only the editor's history of it would be missing.
-          await shared.keep(original).then((h) => shared.link(h, original)).catch(() => row.notes.push('Đã khôi phục, nhưng không ghi được lịch sử sao lưu.'))
+          await shared.keep(original).then((h) => shared.link(h, original)).catch(() => row.notes.push(t('Đã khôi phục, nhưng không ghi được lịch sử sao lưu.', 'Restored, but the backup history could not be written.')))
         }
       } catch (e) {
         row.status = 'error'
-        row.notes.push(e.code === 'ENOENT' ? 'Không còn file này.' : e.message)
+        row.notes.push(e.code === 'ENOENT' ? t('Không còn file này.', 'The file no longer exists.') : e.message)
       }
       rows.push(row)
       onRow(row)

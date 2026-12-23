@@ -15,6 +15,11 @@ import { createBatch, listFiles } from '../src/batch.mjs'
 import { createBatchPanel } from '../src/batch-panel.mjs'
 import { createUnsaved } from '../src/unsaved.mjs'
 import * as sessions from '../src/session.mjs'
+import { setLang } from '../src/lang.mjs'
+
+// The messages checked below are the Vietnamese ones.
+process.env.RPTKIT_LANG = 'vi'
+setLang('vi')
 const { Session, createWorkspace } = sessions
 
 const reports = resolve(process.argv[2])

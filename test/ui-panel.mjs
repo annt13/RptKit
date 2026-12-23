@@ -40,7 +40,7 @@ const server = http.createServer(async (q, r) => {
 }).listen(0)
 const url = `http://localhost:${server.address().port}/`
 const browser = await chromium.launch({ channel: 'msedge' })
-const page = await browser.newPage({ viewport: { width: 1280, height: 800 } })
+const page = await browser.newPage({ viewport: { width: 1280, height: 800 }, locale: 'vi-VN' })
 page.on('pageerror', (e) => console.log('PAGE ERROR', e.message)); page.on('console', (m) => m.type() === 'error' && console.log('console', m.text()))
 const t0 = performance.now()
 await page.goto(url + 'light'); await page.waitForSelector('.o', { timeout: 80000 }); console.log('open to drawn', Math.round(performance.now() - t0), 'ms;', await page.locator('.o').count(), 'objects')

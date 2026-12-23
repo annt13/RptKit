@@ -9,6 +9,7 @@ import { gunzip } from 'node:zlib'
 import { createBackups, defaultBackupRoot } from './backups.mjs'
 import { createBatchPanel } from './batch-panel.mjs'
 import { Host } from './host.mjs'
+import { setLang, t } from './lang.mjs'
 import { ownedTempDir } from './session.mjs'
 import { createUnsaved } from './unsaved.mjs'
 
@@ -37,7 +38,11 @@ function reply(doc, buffer) {
 const plain = (value) => JSON.parse(JSON.stringify(value ?? null))
 
 export default function activate(orca) {
-  const handle = (name, work) => orca.panels.handle(name, async (input, context) => plain(await work(input, context)))
+  // Every request says which language the person reads.
+  const handle = (name, work) => orca.panels.handle(name, async (input, context) => {
+    setLang(input?.lang)
+    return plain(await work(input, context))
+  })
   const log = (text) => orca.log(text)
   const backups = createBackups(defaultBackupRoot())
   const unsaved = createUnsaved(defaultBackupRoot())
@@ -51,7 +56,7 @@ export default function activate(orca) {
       state.original = null
     } catch (e) {
       log(`backup failed: ${e.message}`)
-      return `Không tạo được bản sao lưu: ${e.message}`
+      return t(`Không tạo được bản sao lưu: ${e.message}`, `Could not create the backup: ${e.message}`)
     }
   }
 

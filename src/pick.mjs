@@ -2,6 +2,7 @@
 import { spawn } from 'node:child_process'
 import { existsSync } from 'node:fs'
 import { dirname, join } from 'node:path'
+import { t } from './lang.mjs'
 
 // A hidden topmost window owns the dialog, or it would open behind Orca. The path travels as base64
 // because the console's code page would lose Vietnamese letters. PowerShell is not DPI aware, so Windows
@@ -29,14 +30,15 @@ function show(near) {
   const folder = near.map((path) => dirname(path)).find((path) => path !== '.' && existsSync(path)) ?? ''
   const child = spawn(powershell, ['-NoProfile', '-NonInteractive', '-STA', '-Command', SCRIPT], {
     windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'],
-    env: { ...process.env, RPT_PICK_TITLE: 'Chọn file schema', RPT_PICK_FILTER: 'File schema (*.xsd;*.xml)|*.xsd;*.xml', RPT_PICK_DIR: folder }
+    env: { ...process.env, RPT_PICK_TITLE: t('Chọn file schema', 'Choose a schema file'), RPT_PICK_FILTER: `${t('File schema', 'Schema files')} (*.xsd;*.xml)|*.xsd;*.xml`, RPT_PICK_DIR: folder }
   })
   let out = '', err = ''
   child.stdout.on('data', (d) => (out += d))
   child.stderr.on('data', (d) => (err += d))
   const done = new Promise((resolve) => {
-    child.on('error', (e) => resolve({ error: `Không mở được hộp chọn file: ${e.message}` }))
-    child.on('close', (code) => resolve(code && !child.killed ? { error: `Không mở được hộp chọn file: ${err.trim().slice(0, 300) || `mã ${code}`}` } : { path: out ? Buffer.from(out, 'base64').toString('utf8') : null }))
+    const failed = (why) => ({ error: t(`Không mở được hộp chọn file: ${why}`, `Could not open the file dialog: ${why}`) })
+    child.on('error', (e) => resolve(failed(e.message)))
+    child.on('close', (code) => resolve(code && !child.killed ? failed(err.trim().slice(0, 300) || t(`mã ${code}`, `code ${code}`)) : { path: out ? Buffer.from(out, 'base64').toString('utf8') : null }))
   })
   return { child, done }
 }
