@@ -204,10 +204,11 @@ function PastBatches() {
   )
 }
 
-function ResultRow({ row, pick }: { row: BatchRow; pick: boolean }) {
+function ResultRow({ row, pick, restoring }: { row: BatchRow; pick: boolean; restoring: boolean }) {
   const [open, setOpen] = useState(false)
   const [release, setRelease] = useState(false)
-  const [text, color] = STATUS[row.status]
+  const [word, color] = STATUS[row.status]
+  const text = restoring && row.status === 'change' ? 'Sẽ khôi phục' : word
   const more = row.changes.length + row.notes.length > 0
   return (
     <div className="result border-b" data-file={row.file} data-status={row.status}>
@@ -297,9 +298,9 @@ function Results() {
       {listed.length > 10 && (
         <div className="flex shrink-0 flex-wrap items-center gap-1.5 border-b px-3 py-1.5">
           <Input aria-label="Lọc theo tên file" placeholder="Lọc theo tên file" className="h-7 min-w-32 flex-1" value={at.name} onChange={(e) => setView({ ...at, name: e.target.value, page: 0 })} />
-          <NativeSelect aria-label="Lọc theo trạng thái" className="h-7 w-auto" value={at.status} onChange={(e) => setView({ ...at, status: e.target.value, page: 0 })}>
+          <NativeSelect aria-label="Lọc theo trạng thái" wrapperClassName="max-w-40" value={at.status} onChange={(e) => setView({ ...at, status: e.target.value, page: 0 })}>
             <option value="">Mọi trạng thái</option>
-            {[...counts.keys()].filter((s) => s !== 'nochange' && s !== 'filtered').map((s) => <option key={s} value={s}>{STATUS[s][0]}</option>)}
+            {[...counts.keys()].filter((s) => s !== 'nochange' && s !== 'filtered').map((s) => <option key={s} value={s}>{run.kind === 'check' && s === 'change' ? 'Sẽ khôi phục' : STATUS[s][0]}</option>)}
           </NativeSelect>
           {pages > 1 && (
             <span className="flex items-center gap-1 tabular-nums">
@@ -311,7 +312,7 @@ function Results() {
         </div>
       )}
       <div key={`${run.job}-${page}`} className="min-h-0 flex-1 overflow-auto">
-        {found.slice(page * PAGE, (page + 1) * PAGE).map((r) => <ResultRow key={`${run.job}-${r.i}`} row={r} pick={ready} />)}
+        {found.slice(page * PAGE, (page + 1) * PAGE).map((r) => <ResultRow key={`${run.job}-${r.i}`} row={r} pick={ready && run.kind === 'dry'} restoring={run.kind === 'check'} />)}
         {listed.length > 0 && !found.length && <Note className="px-3 py-3">Không file nào khớp bộ lọc.</Note>}
         {!run.running && !listed.length && !run.error && <Note className="px-3 py-3">{run.kind === 'check' ? 'Không còn file nào để khôi phục.' : 'Không file nào cần sửa.'}</Note>}
       </div>

@@ -82,6 +82,29 @@ try {
   const row = (name) => dialog.locator(`.result[data-file="${name}"]`)
   const addChange = async (text) => { await button('Thêm thay đổi').click(); await page.getByRole('menuitem', { name: text }).click() }
   const dry = async () => { await button('Chạy thử').click(); await finished() }
+  const heading = (text) => page.waitForFunction((t) => document.querySelector('#batch [role=status] b')?.textContent === t, text, { timeout: 180_000 })
+  /** The same view in Orca's light and dark colours. */
+  const dark = '--orca-background:#18181b;--orca-foreground:#eee;--orca-muted:#27272a;--orca-muted-foreground:#a1a1aa;--orca-accent:#3f3f46;--orca-border:#3f3f46;--orca-popover:#27272a;'
+  const both = async (name) => {
+    await page.screenshot({ path: shot.replace(/\.png$/, `-${name}-light.png`) })
+    const style = await page.addStyleTag({ content: `:root{${dark}}` })
+    await page.evaluate(() => document.documentElement.classList.add('dark'))
+    await page.waitForTimeout(150)
+    await page.screenshot({ path: shot.replace(/\.png$/, `-${name}-dark.png`) })
+    await style.evaluate((e) => e.remove())
+    await page.evaluate(() => document.documentElement.classList.remove('dark'))
+  }
+  /** Restores in two steps: what it would do, then the confirmation. */
+  const restoreLast = async (expected, shots) => {
+    await button('Khôi phục lần vừa sửa').click()
+    await heading('Sẽ khôi phục')
+    if (shots) {
+      check('restoring first shows what the batch did and writes nothing', !untouched() && /Đặt tự giãn = bật/.test(await dialog.textContent()), await dialog.textContent())
+      await both(shots)
+    }
+    await button(`Đồng ý, khôi phục ${expected} file`).click()
+    await heading('Đã khôi phục')
+  }
 
   await page.getByRole('button', { name: 'Sửa nhiều file', exact: true }).click()
   check('toolbar opens the dialog', await dialog.isVisible())
@@ -121,8 +144,7 @@ try {
   check('applied', (await rows('done').count()) === count - 1, `${await rows('done').count()}/${count - 1}`)
   check('the file left out is untouched', hash(join(folder, skipped)) === original.get(join(folder, skipped)))
   check('the others changed', files.filter((p) => hash(p) !== original.get(p)).length === count - 1)
-  await button(`Khôi phục ${count - 1} file vừa sửa`).click()
-  await page.waitForFunction(() => document.querySelector('#batch [role=status] b')?.textContent === 'Đã khôi phục', null, { timeout: 120_000 })
+  await restoreLast(count - 1, 'restore')
   check('restore gives byte-identical files', untouched())
 
   // ---- cancel ----
@@ -132,16 +154,33 @@ try {
   const n = await rows('change').count()
   await button(`Áp dụng cho ${n} file`).click()
   await button(`Đồng ý, sửa ${n} file`).click()
+  await button('Hủy').waitFor({ timeout: 10_000 })
+  check('the form is locked while a run is going', await dialog.getByLabel('Thư mục', { exact: true }).isDisabled() && await button('Thêm thay đổi').isDisabled() && await dialog.getByLabel('Tên', { exact: true }).isDisabled())
+  await both('running')
   await button('Hủy').click({ timeout: 10_000 })
   await finished()
   const done = await rows('done').count()
   check('cancel stops part way', done < n && /đã hủy/.test(await dialog.locator('[role=status]').textContent()), `${done}/${n}`)
   check('files are whole after cancel', files.filter((p) => hash(p) !== original.get(p)).length === done)
-  if (done) {
-    await button(`Khôi phục ${done} file vừa sửa`).click()
-    await page.waitForFunction(() => document.querySelector('#batch [role=status] b')?.textContent === 'Đã khôi phục', null, { timeout: 120_000 })
-  }
+  check('the form is open again', await button('Thêm thay đổi').isEnabled())
+  if (done) await restoreLast(done)
   check('restored after cancel', untouched())
+
+  // ---- past batches: space, a confirmed restore, deleting one ----
+  await button('Xong, soạn lần khác').click()
+  const past = dialog.locator('.past')
+  check('past batches show what they changed and the space they take', /Đặt tự giãn = bật cho đối tượng tên "Text\*"/.test(await past.first().textContent()) && /Bản sao lưu đang chiếm [\d.]+ (KB|MB)/.test(await dialog.textContent()), await dialog.textContent())
+  const batches = await past.count()
+  await past.last().getByRole('button', { name: 'Xóa bản sao lưu của lần này' }).click()
+  check('deleting a backup asks first', (await past.count()) === batches && await button('Đồng ý xóa bản sao lưu').isVisible())
+  await both('past')
+  await button('Đồng ý xóa bản sao lưu').click()
+  await page.waitForFunction((n) => document.querySelectorAll('#batch .past').length === n, batches - 1, { timeout: 30_000 }).catch(() => {})
+  check('the chosen backup is deleted', (await past.count()) === batches - 1)
+  await past.first().getByRole('button', { name: 'Khôi phục lần này' }).click()
+  await heading('Sẽ khôi phục')
+  check('a past batch already restored has nothing left to restore', await button('Đồng ý, khôi phục 0 file').isDisabled())
+  await button('Xong, soạn lần khác').click()
 
   // ---- the open report has unsaved edits ----
   await button('Đóng').click()
@@ -155,6 +194,13 @@ try {
   check('the form is remembered', (await dialog.getByLabel('Tên', { exact: true }).inputValue()) === 'Text*')
   await dry()
   check('the file with unsaved edits is skipped and says so', (await row(openName).getAttribute('data-status')) === 'skip' && /chưa lưu/.test(await row(openName).textContent()), await row(openName).textContent().catch(() => 'no row'))
+  await row(openName).getByRole('button', { name: `Bỏ khóa ${openName}` }).click()
+  check('letting a held file go warns first', /ghi đè kết quả/.test(await row(openName).textContent()))
+  await both('held')
+  await button('Đồng ý bỏ khóa').click()
+  await page.waitForFunction((n) => /Đã bỏ khóa/.test(document.querySelector(`#batch .result[data-file="${n}"]`).textContent), openName, { timeout: 30_000 }).catch(() => {})
+  await dry()
+  check('once released it is no longer skipped', (await row(openName).getAttribute('data-status')) !== 'skip', await row(openName).textContent().catch(() => 'no row'))
   // Changing a change throws the old result away, so it cannot be applied by mistake.
   await dialog.getByLabel('Tên', { exact: true }).fill('Field*')
   check('editing the form drops the old result', (await dialog.getByRole('button', { name: /Áp dụng cho/ }).count()) === 0)
@@ -187,6 +233,24 @@ try {
     check(`${name}: results are reachable`, (await dialog.locator('.results').boundingBox()).height > 150 && await dialog.locator('.results .result').first().isVisible())
     await page.screenshot({ path: shot.replace(/\.png$/, `-${name}.png`) })
   }
+  // ---- a long list: pages and a filter, so that every file can be seen ----
+  const many = join(base, 'nhieu')
+  mkdirSync(many)
+  for (let i = 0; i < 320; i++) writeFileSync(join(many, `h${String(i).padStart(3, '0')}.rpt`), 'not a report')
+  await page.setViewportSize({ width: 1280, height: 800 })
+  await dialog.getByLabel('Thư mục', { exact: true }).fill(many)
+  await dialog.getByLabel('Dùng font').fill('')
+  await dry()
+  check('the first page holds 300 files', (await dialog.locator('.result').count()) === 300 && /1–300 \/ 320/.test(await dialog.textContent()), await dialog.locator('.result').count())
+  await both('paged')
+  await button('Trang sau').click()
+  check('the rest is on the next page', (await dialog.locator('.result').count()) === 20 && await row('h319.rpt').count() === 1)
+  await dialog.getByLabel('Lọc theo tên file').fill('h31')
+  check('a name filter narrows the list', (await dialog.locator('.result').count()) === 10, await dialog.locator('.result').count())
+  await page.setViewportSize({ width: 700, height: 800 })
+  await page.waitForTimeout(200)
+  check('the long list fits a narrow tab', await page.evaluate(() => { const d = document.querySelector('#batch'); return d.scrollWidth <= d.clientWidth }))
+  await page.screenshot({ path: shot.replace(/\.png$/, '-paged-narrow.png') })
   check('no page errors', errors.length === 0, errors.join(' | '))
 } finally {
   await browser.close()

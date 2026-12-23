@@ -128,7 +128,12 @@ export function dryRun() {
   batch.asked = JSON.stringify(asked)
   return begin('dry', asked)
 }
-export const chosenRows = () => (batch.run?.kind === 'dry' || batch.run?.kind === 'check' ? batch.run.rows.filter((r) => r.status === 'change' && !batch.without.has(r.i)) : [])
+/** What the button acts on. Unticked files belong to the dry run only: a restore takes its whole batch. */
+export const chosenRows = () => {
+  const run = batch.run
+  if (run?.kind !== 'dry' && run?.kind !== 'check') return []
+  return run.rows.filter((r) => r.status === 'change' && (run.kind === 'check' || !batch.without.has(r.i)))
+}
 export function apply() {
   // What is written has to be what the form on screen says.
   if (JSON.stringify(settings()) !== batch.asked) {
