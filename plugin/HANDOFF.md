@@ -154,17 +154,27 @@ Bản giả lập Orca trong các file này áp đúng giới hạn 64 KiB / 120
 
 ### Kết quả hiện tại
 
-**Sau khi sửa theo review (23/12/2026): chưa chạy đủ bộ test.** Người dùng quyết định dừng các lượt chạy dài.
+**Chưa chạy đủ bộ test trên mã cuối (23/12/2026).** Người dùng quyết định dừng các lượt chạy dài. **Trước khi tin vào sửa hàng loạt cho cả thư mục, chạy lại đủ các bộ**, nhất là `batch-files`, `batch3`, `batch4`, `headings`.
 
-- Trên mã cuối: `typecheck` 0 lỗi; kiểm tra ngắn trên 2 bản copy có chữ trộn font (đổi font hàng loạt: chạy thử, áp dụng, mở lại, khôi phục đúng từng byte; lệnh `places`; ghi chú khi không đọc được): đạt 10/10 dòng.
-- Trên mã ngay trước thay đổi cuối (thay đổi đó chỉ để lỗi của `places` thành ghi chú theo file): `batch4` 90/90; `source` 100 report, không lỗi; `ui-files` 43/43.
-- **Bị cắt giữa chừng:** `running` (3 trong 4 phần đang chạy chưa ra dòng nào, phần thứ tư chưa bắt đầu).
-- **Chưa chạy sau các sửa:** `batch3`, `corpus`, `batch-files`, `mcp`, `ui-basic`, `ui-batch12`, `ui-batch3`, `ui-batch4`, `ui-running`, `ui-narrow`, `ui-panel`, `ui-theme`, `ui-page`, `ui-source`, `page`, `preview`, `blank`, `flat`.
-- `review.mjs`: từng mục đạt khi sửa (43 kiểm tra), chưa chạy cả file một lượt trên mã cuối. Trên 74dc857, các mục B1, S1, S2, S3, M1, M2: 17 sai, 5 đạt.
-- Chưa thử riêng: M7 (bản in thật không thay công thức đang được tính toán dùng).
+Trên mã cuối (merge commit 114b3bf, sau khi gộp bản giữ tiêu đề cột):
+
+- `typecheck` 0 lỗi; build host và giao diện được.
+- 1 report có chữ trộn font (228 đối tượng, 11 đối tượng trộn): đổi font và vị trí một field, đổi font theo từng đoạn, đổi hướng giấy, thêm running total; hoàn tác hết, làm lại, lưu, mở lại và so mọi đối tượng: đạt 6/6.
+- 1 report (252 đối tượng): mở, sửa, lưu, đóng qua MCP server đạt; editor trong Edge headless hiện được, một sửa lưu được, không lỗi console.
+- **Không bộ test nào trong bảng trên được chạy trên mã này.**
+
+Các lượt trước đó, trên mã cũ hơn:
+
+| Mã | Đã chạy |
+|---|---|
+| Sau khi sửa review, chưa có bản giữ tiêu đề cột (cf72a44, mã như deba160) | `batch4` 90/90; `source` 100 report không lỗi; `ui-files` 43/43 |
+| f991ed8 (chỉ đổi: lỗi của `places` thành ghi chú) | kiểm tra ngắn trên 2 report: 10/10. `running` bị cắt giữa chừng. `review.mjs` chỉ chạy từng mục lúc sửa (43 kiểm tra), chưa chạy cả file; trên 74dc857 các mục B1, S1, S2, S3, M1, M2: 17 sai, 5 đạt |
+| Nhánh `annt13/rpt-page` (không có các sửa sau review) | `corpus` 100/100 và `headings` 119/120 (bản cũ 99/120), cả hai trên bản còn đoạn trả chiều cao section. `batch3` **83/90** trên bản đó: 7 lỗi "Invalid section height" do đoạn đã bỏ, **bỏ xong chỉ thử lại 1 trong 7 (đạt)**. `batch4` chỉ 2/9 phần (20/20); `page` chưa phần nào xong; `ui-*` chưa chạy |
+
+M7 (bản in thật không thay công thức đang được tính toán dùng) chưa thử riêng.
 
 Các số dưới đây là của bản gộp trước review.
-Chạy ngày 23/12/2026 trên nhánh gộp `annt13/rpt-integrate` (chưa có bản sửa tiêu đề cột của `annt13/rpt-page`):
+Chạy ngày 23/12/2026 trên nhánh gộp `annt13/rpt-integrate` tại 74dc857 (chưa có các sửa sau review và bản giữ tiêu đề cột):
 
 - `npm run typecheck`: 0 lỗi.
 - `corpus` 100/100; `batch3` 90/90; `batch4` 90/90.
