@@ -221,7 +221,9 @@ async function applyChange(session, change, scope, model, log) {
       }
     }
     // A match this cannot rewrite must still be told: the file is not "unchanged" for the person.
-    for (const p of await session.places(scope)) {
+    const places = await placesOf(session, scope)
+    if (!places) log.note(`${scope ? `Subreport ${scope}: ` : ''}không đọc được hết các chỗ dùng công thức, nên có thể còn "${short(change.find)}" ở chỗ chưa kiểm tra`)
+    for (const p of places ?? []) {
       if (!p.edit && replaceAll(p.text, change.find, '', matchCase).count) log.note(`Còn "${short(change.find)}" ở ${scope ? `${scope} › ` : ''}${p.label}: không sửa hàng loạt được`)
     }
   } else if (change.type === 'schema') {
@@ -257,6 +259,12 @@ async function applyChange(session, change, scope, model, log) {
   }
 }
 
+/** Null when a report cannot list them: told on that file, never a reason to fail it. */
+const placesOf = (session, scope) => session.places(scope).catch((e) => {
+  if (session.dead) throw e
+  return null
+})
+
 // Crystal throws on some formula names that old reports do have; those are checked under a plain name.
 const problem = (session, text, name, scope) => session.check(text, name, scope).catch((e) => {
   if (session.dead) throw e
@@ -291,8 +299,16 @@ export async function changeReport(path, { host, workspace, backups, changes, co
     const models = [main]
     for (const s of scopes.slice(1)) models.push(await session.model(s))
     const places = []
-    if (condition?.field) for (const s of scopes) places.push(...(await session.places(s)))
-    if (condition && Object.values(condition).some(Boolean) && !matches(models, places, condition)) return { ...row, status: 'filtered' }
+    let unread = false
+    if (condition?.field) for (const s of scopes) {
+      const found = await placesOf(session, s)
+      if (found) places.push(...found)
+      else unread = true
+    }
+    // "Uses no such field" cannot be said of a report that was not read through.
+    if (condition && Object.values(condition).some(Boolean) && !matches(models, places, condition)) {
+      return unread ? { ...row, status: 'skip', notes: ['Không đọc được hết các chỗ dùng field của file này, nên không biết có khớp điều kiện không.'] } : { ...row, status: 'filtered' }
+    }
     const log = {
       refused: 0, left: 0,
       change(line) { row.count++; if (row.changes.length < SHOWN) row.changes.push(line) },

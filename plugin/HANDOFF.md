@@ -141,6 +141,17 @@ ui-source <KT_Bangtonghopchungtu>        ui-files <thư mục Report> <ảnh.png
 Bản giả lập Orca trong các file này áp đúng giới hạn 64 KiB / 120 tin. Đừng nới: lần trước một lỗi chỉ lộ ra trong Orca thật vì giả lập quá dễ dãi. Nhóm thu gọn có `data-group="<tiêu đề>"`; ô đánh dấu là checkbox shadcn.
 
 ### Kết quả hiện tại
+
+**Sau khi sửa theo review (23/12/2026): chưa chạy đủ bộ test.** Người dùng quyết định dừng các lượt chạy dài.
+
+- Trên mã cuối: `typecheck` 0 lỗi; kiểm tra ngắn trên 2 bản copy có chữ trộn font (đổi font hàng loạt: chạy thử, áp dụng, mở lại, khôi phục đúng từng byte; lệnh `places`; ghi chú khi không đọc được): đạt 10/10 dòng.
+- Trên mã ngay trước thay đổi cuối (thay đổi đó chỉ để lỗi của `places` thành ghi chú theo file): `batch4` 90/90; `source` 100 report, không lỗi; `ui-files` 43/43.
+- **Bị cắt giữa chừng:** `running` (3 trong 4 phần đang chạy chưa ra dòng nào, phần thứ tư chưa bắt đầu).
+- **Chưa chạy sau các sửa:** `batch3`, `corpus`, `batch-files`, `mcp`, `ui-basic`, `ui-batch12`, `ui-batch3`, `ui-batch4`, `ui-running`, `ui-narrow`, `ui-panel`, `ui-theme`, `ui-page`, `ui-source`, `page`, `preview`, `blank`, `flat`.
+- `review.mjs`: từng mục đạt khi sửa (43 kiểm tra), chưa chạy cả file một lượt trên mã cuối. Trên 74dc857, các mục B1, S1, S2, S3, M1, M2: 17 sai, 5 đạt.
+- Chưa thử riêng: M7 (bản in thật không thay công thức đang được tính toán dùng).
+
+Các số dưới đây là của bản gộp trước review.
 Chạy ngày 23/12/2026 trên nhánh gộp `annt13/rpt-integrate` (chưa có bản sửa tiêu đề cột của `annt13/rpt-page`):
 
 - `npm run typecheck`: 0 lỗi.

@@ -308,7 +308,7 @@ partial class Doc {
     List<Source> sources;
     string computed; // everything something is worked out from
     var doc = new Doc(path);
-    try { sources = doc.Sources(); computed = doc.computedFrom; } finally { doc.Close(); }
+    try { sources = doc.Sources(); computed = doc.computedUnread ? null : doc.computedFrom; } finally { doc.Close(); }
 
     var report = new ReportDocument();
     try {
@@ -365,6 +365,7 @@ partial class Doc {
     public HashSet<string> Needed; // columns something on the report reads
   }
   string computedFrom = "";
+  bool computedUnread;
   /** Read on a document of its own: the RAS calls here can leave the engine unable to answer. */
   List<Source> Sources() {
     var names = new List<string> { null };
@@ -373,7 +374,9 @@ partial class Doc {
     foreach (var sub in names) {
       Use(sub);
       var usage = Usage();
-      foreach (Dict p in FieldPlaces()) if ((bool)p["computes"]) computedFrom += (string)p["text"] + "\n";
+      // Unreadable for this report: then no formula of it is replaced with a stand-in, and printing goes on.
+      try { foreach (Dict p in FieldPlaces()) if ((bool)p["computes"]) computedFrom += (string)p["text"] + "\n"; }
+      catch (Exception) { computedUnread = true; }
       var links = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
       foreach (ISCRTableLink l in db.Database.TableLinks) {
         foreach (var f in l.SourceFieldNames.Cast<string>()) links.Add(l.SourceTableAlias + "." + f);
@@ -497,7 +500,7 @@ partial class Doc {
     if (replaced.Contains(name)) return false;
     var form = "{@" + name + "}";
     // Running totals, hide and format conditions, links: a made-up value there changes what prints.
-    if (Names(computed, form)) return false;
+    if (computed == null || Names(computed, form)) return false;
     var done = false;
     foreach (var r in all) {
       var def = r.DataDefinition;
