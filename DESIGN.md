@@ -12,7 +12,7 @@ Skill evon:ui-ux đọc file này trước khi dựng. Sửa tay được; file 
 ## Giao diện
 - Bố cục: phương án C, hai cột bên. Trái: Field / Đối tượng / Công thức (232px). Phải: Thuộc tính / Dữ liệu (280px). Giữa là trang
 - Thanh công cụ (40px) có hoàn tác, chép/dán, thêm, tìm, xem, sửa nhiều file, phím tắt và sáng/tối; định dạng và căn chỉnh đối tượng đang chọn nằm ở cột Thuộc tính. Tab dưới 768px ẩn chép/dán, vừa chiều rộng và phím tắt. Vẫn không đủ chỗ thì thanh xuống dòng thứ hai, không để nút tràn ra ngoài; ô tìm co giãn trước
-- Thanh trạng thái (32px): việc vừa xảy ra bên trái; bám lưới, zoom, đổi chỗ cột bên phải
+- Thanh trạng thái (32px): việc vừa xảy ra và đối tượng đang chọn; bám lưới, khung đối tượng, zoom, đổi chỗ cột nằm ở thanh công cụ trên
 - Màu: lấy từ biến `--orca-*`; bảng sáng/tối riêng ở `ui/src/index.css` khi người dùng tự chọn nền
 - Phong cách: phẳng, viền mảnh, không đổ bóng trừ lớp nổi. Chữ 12px, ô và nút cao 28px, dòng danh sách cách nhau 4px
 - Nút đậm: Xem trước, và Áp dụng / Tạo / Lưu. Áp dụng chỉ hiện khi có thay đổi chưa áp dụng

@@ -78,7 +78,7 @@ Hoặc trong `.mcp.json`: `{ "mcpServers": { "crystal-reports": { "command": "no
 - Cột trái: Field, Đối tượng, Công thức. Cột phải: Thuộc tính, Dữ liệu (thêm Sao lưu khi bấm nút đồng hồ trên thanh công cụ).
 - Đóng/mở: nút ở hai đầu thanh công cụ, hoặc Ctrl+Shift+\ (cột Field) và Ctrl+\ (cột Thuộc tính).
 - Đổi độ rộng: kéo mép cột; bấm đúp mép để về cỡ gốc; kéo sát vào để đóng. Cột Field từ 200px, cột Thuộc tính từ 264px, tối đa 640px, và trang luôn còn ít nhất 240px.
-- Đổi chỗ hai cột: nút mũi tên hai chiều ở thanh trạng thái.
+- Đổi chỗ hai cột: nút mũi tên hai chiều ở thanh công cụ.
 - Lựa chọn được nhớ cho lần mở sau. Tab hẹp dưới 768px thì cột nằm đè lên trang, mỗi lần một cột.
 
 ## Tiện ích trên thanh công cụ

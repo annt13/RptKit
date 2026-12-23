@@ -88,7 +88,7 @@ await page.screenshot({ path: 't-preview.png' })
 await page.keyboard.press('Escape')
 for (const width of [768, 500]) {
   await page.setViewportSize({ width, height: 800 }); await page.waitForTimeout(200)
-  check(`toolbar fits in ${width}px`, await page.evaluate(() => { const e = document.querySelector('#bar'); return e.scrollWidth <= e.clientWidth && e.offsetHeight <= 41 }))
+  check(`toolbar fits in ${width}px, in at most two rows`, await page.evaluate(() => { const e = document.querySelector('#bar'); return e.scrollWidth <= e.clientWidth && e.offsetHeight <= 76 }))
   await page.screenshot({ path: `t-${width}.png` })
 }
 await browser.close(); server.close(); await worker.deactivate(); process.exit()

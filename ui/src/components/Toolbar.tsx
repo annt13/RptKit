@@ -1,8 +1,8 @@
 import * as React from 'react'
 import { useRef } from 'react'
 import {
-  ArrowLeft, ClipboardPaste, Copy, Eye, FileDown, Files, History, ImagePlus, Keyboard, Minus, Moon, MoveHorizontal, PanelLeft, PanelRight, Redo2, RefreshCw,
-  Search, Square, Sun, Type, Undo2
+  ArrowLeft, ArrowLeftRight, ClipboardPaste, Copy, Eye, FileDown, Files, History, ImagePlus, Keyboard, Minus, Moon, MoveHorizontal, PanelLeft, PanelRight, Redo2, RefreshCw,
+  Grid3x3, Search, Square, SquareDashed, Sun, Type, Undo2, ZoomIn, ZoomOut
 } from 'lucide-react'
 import { Popover } from 'radix-ui'
 import * as core from '@/core'
@@ -64,6 +64,28 @@ function ThemeButton() {
 }
 const FitButton = () => <Tool label="Vừa chiều rộng trang" onClick={core.fitWidth} disabled={!state.model} className="max-md:hidden"><MoveHorizontal /></Tool>
 
+const Zoom = () => (
+  <>
+    <Tool label="Thu nhỏ" onClick={() => core.setZoom(state.zoom - .1)}><ZoomOut /></Tool>
+    <Tool label="Về 100%" onClick={() => core.setZoom(1)} text={`${Math.round(state.zoom * 100)}%`} className="w-11 px-0 tabular-nums" />
+    <Tool label="Phóng to (Ctrl+lăn chuột)" onClick={() => core.setZoom(state.zoom + .1)}><ZoomIn /></Tool>
+  </>
+)
+
+/** An on/off aid of the design surface: an icon, with what it does in the tooltip. */
+function Aid({ label, hint, pressed, onToggle, children }: { label: string; hint: string; pressed: boolean; onToggle: () => void; children: React.ReactNode }) {
+  return (
+    <Tooltip>
+      <TooltipTrigger asChild>
+        <span className="inline-flex shrink-0">
+          <Toggle aria-label={label} pressed={pressed} onPressedChange={onToggle} className="[&_svg:not([class*='size-'])]:size-4">{children}</Toggle>
+        </span>
+      </TooltipTrigger>
+      <TooltipContent>{hint}</TooltipContent>
+    </Tooltip>
+  )
+}
+
 const KEYS: [string, string][] = [
   ['Lưu', 'Ctrl+S'], ['Hoàn tác / Làm lại', 'Ctrl+Z / Ctrl+Y'],
   ['Chép / Cắt / Dán', 'Ctrl+C / X / V'], ['Nhân đôi', 'Ctrl+D'], ['Xóa', 'Delete'],
@@ -124,6 +146,7 @@ function PreviewTools() {
       <Tool label="Tạo lại" onClick={core.refreshPreview} text={<span className="max-md:hidden">Làm mới</span>}><RefreshCw /></Tool>
       <Tool label="Lưu bản xem trước" onClick={core.savePdf} disabled={!orca.files} text="Lưu PDF"><FileDown /></Tool>
       <span className="ml-auto" />
+      <Zoom />
       <FitButton />
     </>
   )
@@ -160,7 +183,12 @@ function EditTools() {
           onInput={core.resetFind}
           onKeyDown={(e) => { if (e.key === 'Enter') core.findNext(e.currentTarget.value, e.shiftKey) }} />
       </div>
+      <Aid label="Bám lưới (giữ Alt để tắt tạm)" hint={`Bám lưới ${state.snap ? 'đang bật' : 'đang tắt'} · giữ Alt để tắt tạm khi kéo`} pressed={state.snap} onToggle={core.toggleSnap}><Grid3x3 /></Aid>
+      <Aid label="Khung đối tượng" hint={state.frames ? 'Đang hiện khung đối tượng' : 'Đang ẩn khung, rê chuột vào đối tượng để thấy'} pressed={state.frames} onToggle={core.toggleFrames}><SquareDashed /></Aid>
+      <Gap />
+      <Zoom />
       <FitButton />
+      <Gap />
       <Tool label="Các bản trước khi sửa" onClick={() => core.setTab('backups')} disabled={off}
         variant={core.isOpen('detail') && state.tab === 'backups' ? 'secondary' : 'ghost'}><History /></Tool>
       <Tool label="Xem bản in với dữ liệu giả" onClick={() => core.openPreview(5)} disabled={off} text={<span className="max-[560px]:hidden">Xem trước</span>} variant="default" className="mx-1 px-2.5"><Eye /></Tool>
@@ -178,6 +206,7 @@ export function Toolbar() {
       {!state.preview && <Tool label="Sửa nhiều file" onClick={openBatch} text={<span className="max-xl:hidden">Sửa nhiều file</span>}><Files /></Tool>}
       {!state.preview && <KeysButton />}
       <ThemeButton />
+      <Tool label="Đổi chỗ hai cột trái và phải" onClick={core.swapPanels}><ArrowLeftRight /></Tool>
       <PanelToggle side="right" />
     </header>
   )
