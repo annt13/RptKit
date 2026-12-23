@@ -1,7 +1,8 @@
 // Regression tests for the findings of the review of the merged branch. Works on copies only.
-// node test/review.mjs <folder of reports> [section ...]   Sections: b1 s1 s2 s3 s6 m1 m2 m3 m4 m5 m6 m8 m9
+// node test/review.mjs <folder of reports> [section ...]   Sections: b1 s1 s2 s3 s6 m1 m2 m3 m4 m5 m6 m8 m9 xsd
 // INSPECT=<rpt-host.exe> reads reports back with that build, so that this file can also judge an older one.
 import { execFileSync, spawn } from 'node:child_process'
+import { createServer } from 'node:http'
 import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
 import fsp from 'node:fs/promises'
 import { syncBuiltinESMExports } from 'node:module'
@@ -323,6 +324,47 @@ const sections = {
     let out
     try { out = execFileSync(exe, { encoding: 'utf8' }) } catch (e) { out = e.stdout || e.message }
     check('database and schema are kept, and dropped only where there are none', out.trim() === 'all kept', out)
+  },
+
+  /** A schema that includes or imports another cannot fetch from the network or read outside its folder. */
+  async xsd() {
+    const hits = []
+    const server = createServer((q, r) => { hits.push(q.url); r.end('<xs:schema xmlns:xs="http://www.w3.org/2001/XMLSchema"/>') }).listen(0)
+    await new Promise((r) => server.once('listening', r))
+    const at = `http://127.0.0.1:${server.address().port}`
+    const dir = join(work, 'schema', 'inside')
+    mkdirSync(dir, { recursive: true })
+    const xs = 'xmlns:xs="http://www.w3.org/2001/XMLSchema"'
+    const table = (name) => `<xs:element name="${name}"><xs:complexType><xs:sequence><xs:element name="c" type="xs:string"/></xs:sequence></xs:complexType></xs:element>`
+    const schema = (head) => `<?xml version="1.0"?><xs:schema ${xs}>${head}${table('here')}</xs:schema>`
+    writeFileSync(join(dir, '..', 'outside.xsd'), `<xs:schema ${xs}>${table('outside')}</xs:schema>`)
+    writeFileSync(join(dir, 'beside.xsd'), `<xs:schema ${xs}>${table('beside')}</xs:schema>`)
+    writeFileSync(join(dir, 'deeper.xsd'), schema(`<xs:include schemaLocation="${at}/deep.xsd"/>`))
+    const bad = {
+      web: `<xs:include schemaLocation="${at}/a.xsd"/>`, import: `<xs:import namespace="urn:x" schemaLocation="${at}/b.xsd"/>`,
+      above: '<xs:include schemaLocation="../outside.xsd"/>', absolute: `<xs:include schemaLocation="${join(dir, '..', 'outside.xsd')}"/>`,
+      share: '<xs:include schemaLocation="\\\\127.0.0.1\\share\\a.xsd"/>', second: '<xs:include schemaLocation="deeper.xsd"/>'
+    }
+    const workspace = createWorkspace(), host = workspace.host()
+    try {
+      copyFileSync(join(reports, 'BaoCaoI.rpt'), join(work, 'schema', 'r.rpt'))
+      const session = await Session.open(join(work, 'schema', 'r.rpt'), { host, workspace })
+      const read = async (name, head) => {
+        writeFileSync(join(dir, `${name}.xsd`), schema(head))
+        return session.edit([{ op: 'schema', path: join(dir, `${name}.xsd`) }]).then(() => 'applied', (e) => e.message)
+      }
+      for (const [name, head] of Object.entries(bad)) {
+        const answer = await read(name, head)
+        check(`schema refused: ${name}`, /Chỉ được trỏ tới file/.test(answer), answer)
+      }
+      const fine = await read('fine', '<xs:include schemaLocation="beside.xsd"/>')
+      check('a file beside it may be included', !/Chỉ được trỏ|Không đọc được/.test(fine), fine)
+      check('nothing was fetched', hits.length === 0, hits)
+    } finally {
+      await host.stop()
+      workspace.remove()
+      server.close()
+    }
   },
 
   /** B1: a batch font or size change touches only the runs that match, and says so. */

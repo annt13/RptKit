@@ -576,10 +576,44 @@ partial class Doc {
     return PathKeys.Where(ids.Contains).Select(k => Text(bag, k)).FirstOrDefault(v => v != "") ?? "";
   }
 
+  /**
+   * .NET follows a schema's include, import and redefine by itself, to any address, whatever resolver the
+   * reader has. So only files in the schema's own folder or below it may be named, and each is checked too.
+   */
+  static void RequireLocalSchema(string path) {
+    var safe = new XmlReaderSettings { DtdProcessing = DtdProcessing.Prohibit, XmlResolver = null };
+    var root = Path.GetDirectoryName(Path.GetFullPath(path)).TrimEnd('\\') + "\\";
+    var files = new List<string> { Path.GetFullPath(path) };
+    for (var i = 0; i < files.Count; i++) {
+      var here = Path.GetDirectoryName(files[i]);
+      // Opened as a stream, so that the name is never taken for a web address.
+      using (var stream = File.OpenRead(files[i]))
+      using (var r = XmlReader.Create(stream, safe))
+        while (r.Read()) {
+          if (r.NodeType != XmlNodeType.Element || !r.NamespaceURI.EndsWith("XMLSchema")) continue;
+          if (r.LocalName != "include" && r.LocalName != "import" && r.LocalName != "redefine") continue;
+          var to = (r.GetAttribute("schemaLocation") ?? "").Trim();
+          if (to == "") continue;
+          var refused = "File schema trỏ sang \"" + to + "\". Chỉ được trỏ tới file nằm cùng thư mục hoặc thư mục con của nó.";
+          // No web or drive address, and nothing escaped: what is checked must be what is opened.
+          if (to.IndexOfAny(new[] { ':', '%' }) >= 0 || to[0] == '/' || to[0] == '\\') throw new Exception(refused);
+          var next = Path.GetFullPath(Path.Combine(here, to.Replace('/', '\\')));
+          if (!next.StartsWith(root, StringComparison.OrdinalIgnoreCase)) throw new Exception(refused);
+          if (!File.Exists(next)) continue;
+          // A link inside the folder may lead anywhere.
+          for (var at = next; at.Length > root.Length; at = Path.GetDirectoryName(at))
+            if ((File.GetAttributes(at) & FileAttributes.ReparsePoint) != 0) throw new Exception(refused);
+          if (!files.Contains(next, StringComparer.OrdinalIgnoreCase)) files.Add(next);
+          if (files.Count > 50) throw new Exception("File schema trỏ tới quá nhiều file.");
+        }
+    }
+  }
+
   static DataSet ReadSchema(string path) {
     var set = new DataSet();
     var safe = new XmlReaderSettings { DtdProcessing = DtdProcessing.Prohibit, XmlResolver = null };
     try {
+      RequireLocalSchema(path);
       using (var r = XmlReader.Create(path, safe)) set.ReadXmlSchema(r);
       if (set.Tables.Count == 0) using (var r = XmlReader.Create(path, safe)) set.InferXmlSchema(r, null);
     } catch (Exception e) { throw new Exception("Không đọc được file schema: " + e.Message); }

@@ -523,11 +523,17 @@ partial class Doc {
     if (path == "" || !Path.IsPathRooted(path) || !File.Exists(path)) throw new Exception("Không tìm thấy file dữ liệu " + path);
     var set = new DataSet { EnforceConstraints = false };
     var safe = new XmlReaderSettings { DtdProcessing = DtdProcessing.Prohibit, XmlResolver = null };
-    try { using (var r = XmlReader.Create(path, safe)) set.ReadXml(r, XmlReadMode.Auto); }
+    try {
+      RequireLocalSchema(path); // a schema written inside the data file can name other files too
+      using (var r = XmlReader.Create(path, safe)) set.ReadXml(r, XmlReadMode.Auto);
+    }
     // The parser's message can quote the data, so only the place is passed on.
     catch (XmlException e) { throw new Exception("File dữ liệu không phải XML hợp lệ (dòng " + e.LineNumber + ", cột " + e.LinePosition + ")."); }
     catch (IOException e) { throw new Exception("Không đọc được file dữ liệu: " + e.Message); }
-    catch (Exception e) { throw new Exception("Không đọc được file dữ liệu này (" + e.GetType().Name + "). Cần XML do DataSet.WriteXml ghi ra."); }
+    catch (Exception e) {
+      if (e.Message.StartsWith("File schema")) throw;
+      throw new Exception("Không đọc được file dữ liệu này (" + e.GetType().Name + "). Cần XML do DataSet.WriteXml ghi ra.");
+    }
     if (set.Tables.Count == 0) throw new Exception("File này không có bảng nào.");
     return set;
   }
