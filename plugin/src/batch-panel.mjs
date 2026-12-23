@@ -5,11 +5,11 @@ import { readdir } from 'node:fs/promises'
 import { homedir } from 'node:os'
 import { dirname, resolve } from 'node:path'
 import { createBatch } from './batch.mjs'
+import { createPicker } from './pick.mjs'
 
 const ANSWER = 500_000 // characters of rows in one answer; Orca takes at most 1 MiB
 
-/** `files`: also name the schema files (.xsd, .xml) of the folder. */
-async function browse(path, files) {
+async function browse(path) {
   if (!path) {
     const drives = [...'CDEFGHIJKLMNOPQRSTUVWXYZ'].map((c) => `${c}:\\`).filter(existsSync)
     return { path: '', parent: null, folders: [{ name: 'Thư mục của tôi', path: homedir() }, ...drives.map((d) => ({ name: d, path: d }))], reports: 0 }
@@ -19,19 +19,18 @@ async function browse(path, files) {
   try { entries = await readdir(full, { withFileTypes: true }) } catch (e) {
     throw new Error(e.code === 'ENOENT' ? 'Không tìm thấy thư mục này.' : `Không đọc được thư mục: ${e.code ?? e.message}`)
   }
-  const byName = (a, b) => a.name.localeCompare(b.name, 'vi')
   const folders = entries.filter((e) => e.isDirectory() && !e.name.startsWith('.') && !e.name.startsWith('$')).map((e) => ({ name: e.name, path: resolve(full, e.name) }))
   return {
     path: full,
     parent: dirname(full) === full ? '' : dirname(full),
-    folders: folders.sort(byName).slice(0, 1000),
-    reports: entries.filter((e) => e.isFile() && /\.rpt$/i.test(e.name)).length,
-    ...(files && { files: entries.filter((e) => e.isFile() && /\.(xsd|xml)$/i.test(e.name)).map((e) => ({ name: e.name, path: resolve(full, e.name) })).sort(byName).slice(0, 1000) })
+    folders: folders.sort((a, b) => a.name.localeCompare(b.name, 'vi')).slice(0, 1000),
+    reports: entries.filter((e) => e.isFile() && /\.rpt$/i.test(e.name)).length
   }
 }
 
 export function createBatchPanel(log) {
   const batch = createBatch()
+  const picker = createPicker()
   let job = null // the one run in progress or just finished
   let plan = null // the last dry run, which apply writes
   let next = 0
@@ -59,7 +58,9 @@ export function createBatchPanel(log) {
   }
 
   const actions = {
-    browse: ({ path, files }) => browse(path, files === true),
+    browse: ({ path }) => browse(path),
+    pick: ({ near }) => picker.start(near),
+    picked: ({ pick }) => picker.wait(pick),
     dry: ({ folder, pattern, recursive, condition, changes }) => {
       if (!folder) throw new Error('Hãy chọn thư mục.')
       plan = null
@@ -123,6 +124,7 @@ export function createBatchPanel(log) {
     },
     /** The files in hand are finished first, so none is left half done. */
     async stop() {
+      picker.stop()
       job?.stop.abort()
       await job?.done
     }

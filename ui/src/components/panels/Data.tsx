@@ -13,7 +13,7 @@ import { Input } from '@/components/ui/input'
 import { Textarea } from '@/components/ui/textarea'
 import { NativeSelect } from '@/components/ui/native-select'
 import { cn } from '@/lib/utils'
-import { SchemaPicker } from '@/components/Browse'
+import { SchemaPicker } from '@/components/SchemaPicker'
 import { RunningTotals } from './Running'
 
 const DATES: [number, string][] = [[0, 'Từng ngày'], [1, 'Tuần'], [2, 'Hai tuần'], [3, 'Nửa tháng'], [4, 'Tháng'], [5, 'Quý'], [6, 'Nửa năm'], [7, 'Năm'], [8, 'Giây'], [9, 'Phút'], [10, 'Giờ'], [11, 'Sáng/chiều']]

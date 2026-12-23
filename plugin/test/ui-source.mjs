@@ -176,12 +176,20 @@ await page.screenshot({ path: 'source-d-dark.png' })
 await back()
 // --- and back to the dataset
 await dataTab(); g = await openGroup('Nguồn dữ liệu')
-await g.getByLabel('File schema').fill(join(D, 'x')); await g.getByRole('button', { name: 'Chọn file trên máy này' }).click()
-const listed = g.locator('.folders button', { hasText: 'so do.xsd' }); await listed.waitFor()
-check('only schema files listed', !/accdb|\.rpt/.test(await g.locator('.folders').textContent()), await g.locator('.folders').textContent())
-await page.screenshot({ path: 'source-e-pick.png' })
-await listed.click()
-check('schema chosen by browsing', (await g.getByLabel('File schema').inputValue()) === xsd && !(await g.locator('.folders').count()), await g.getByLabel('File schema').inputValue())
+// The Windows dialog itself is tested by pick.mjs; here it is answered for: first slowly, then closed.
+const real = handlers.get('rpt.batch'), asked = []; let result = xsd
+handlers.set('rpt.batch', (input, context) => {
+  if (input.action === 'pick') { asked.push(input.near); return { pick: 1 } }
+  if (input.action === 'picked') return asked.at(-1).polled ? { path: result } : (asked.at(-1).polled = true, { waiting: true })
+  return real(input, context)
+})
+const box = g.getByLabel('File schema'), choose = g.getByRole('button', { name: 'Chọn file trên máy này' })
+await box.fill(join(D, 'x.xsd')); await choose.click(); await page.waitForTimeout(500)
+check('schema chosen in the dialog', (await box.inputValue()) === xsd, await box.inputValue())
+check('dialog starts near what was typed', asked[0][0] === join(D, 'x.xsd'), asked[0])
+result = null; await choose.click(); await page.waitForTimeout(500)
+check('closing the dialog changes nothing', (await box.inputValue()) === xsd && (await choose.isEnabled()))
+handlers.set('rpt.batch', real)
 await g.getByRole('button', { name: 'Đổi schema cho mọi bảng' }).click(); await settle()
 check('back to the dataset', /Dataset \(XML\)/.test(await g.textContent()), await toast())
 await page.locator('#view').focus(); await page.keyboard.press('Control+z'); await settle()

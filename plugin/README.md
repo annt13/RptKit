@@ -39,6 +39,7 @@ npm run typecheck    # kiểm tra kiểu, phải ra 0 lỗi
 - `test/preview.mjs`: thử xem trước hàng loạt, cùng tham số như trên
 - `test/ui-basic.mjs`, `test/ui-batch12.mjs`, `test/ui-batch3.mjs`, `test/ui-batch4.mjs`, `test/ui-theme.mjs` (nút sáng/tối), `test/ui-panel.mjs` (hai cột bên): thử giao diện trong Edge headless, cách chạy xem `HANDOFF.md`
 - `test/batch3.mjs`: định dạng số/ngày, điều kiện, viền, section, đường kẻ/khung/ảnh, tạo/xóa công thức, cùng tham số như trên
+- `test/pick.mjs`: hộp thoại chọn file schema của Windows (hiện trên màn hình vài giây), không cần tham số
 - `test/batch4.mjs`: lọc, sắp xếp, nhóm, tổng, parameter, schema, subreport, cùng tham số như trên
 - Các bộ còn lại (running total, trang, nguồn dữ liệu, sửa nhiều file, MCP…): xem bảng trong `HANDOFF.md`
 

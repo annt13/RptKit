@@ -47,7 +47,6 @@ try {
 
   // Sửa nhiều file: an empty folder is enough to see what an unfinished and a finished run answer.
   await ask('rpt.batch', { action: 'browse', path: dir }, 'batch browse')
-  await ask('rpt.batch', { action: 'browse', path: dir, files: true }, 'batch browse for a schema')
   const { job } = await ask('rpt.batch', { action: 'dry', folder: dir, changes: [{ type: 'replaceText', find: 'a', replace: 'b' }] }, 'batch dry run')
   for (let i = 0; i < 100; i++) {
     const s = await handlers['rpt.batch']({ action: 'status', job }, { panel: { id: 'answers' } })

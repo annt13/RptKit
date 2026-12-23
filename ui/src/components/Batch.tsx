@@ -1,10 +1,10 @@
 // "Sửa nhiều file": folder, filter, changes, the dry-run table, then apply, progress, cancel, restore.
 import type * as React from 'react'
 import { useState, useSyncExternalStore } from 'react'
-import { ChevronDown, ChevronLeft, ChevronRight, FolderOpen, Plus, Trash2, X } from 'lucide-react'
+import { ChevronDown, ChevronLeft, ChevronRight, CornerLeftUp, Folder, FolderOpen, Plus, Trash2, X } from 'lucide-react'
 import { Dialog } from 'radix-ui'
 import * as b from '@/lib/batch'
-import { batch, redraw, stale, type BatchRow, type Change, type ChangeType, type Made, type Past } from '@/lib/batch'
+import { batch, redraw, stale, type BatchRow, type Change, type ChangeType, type Folders, type Made, type Past } from '@/lib/batch'
 import { cn } from '@/lib/utils'
 import { Button } from '@/components/ui/button'
 import { Checkbox } from '@/components/ui/checkbox'
@@ -12,7 +12,7 @@ import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigge
 import { Input } from '@/components/ui/input'
 import { NativeSelect } from '@/components/ui/native-select'
 import { Btn, Card, Line, Note, Row } from '@/components/common'
-import { BrowseList, SchemaPicker, useBrowse } from '@/components/Browse'
+import { SchemaPicker } from '@/components/SchemaPicker'
 
 const TYPES: [ChangeType, string][] = [
   ['replaceText', 'Tìm và thay chữ'], ['font', 'Đổi font, cỡ chữ'], ['replaceFormula', 'Tìm và thay trong công thức'],
@@ -47,16 +47,35 @@ function Tick({ text, on, set }: { text: string; on: boolean; set: (v: boolean) 
 }
 
 function FolderPicker() {
-  const nav = useBrowse()
+  const [at, setAt] = useState<Folders | null>(null)
+  const [error, setError] = useState('')
+  const go = async (path: string) => {
+    try { setError(''); setAt(await b.browse(path)) } catch (e) { setError((e as Error).message); if (!at) setAt(await b.browse('')) }
+  }
   return (
     <>
       <Line className="flex-nowrap [&>button]:flex-none">
         <Input aria-label="Thư mục" placeholder="D:\BaoCao" value={batch.folder} onChange={(e) => b.setFolder(e.target.value)} />
-        <Btn label="Duyệt thư mục" onClick={() => (nav.at ? nav.close() : nav.go(batch.folder.trim()))}><FolderOpen />Duyệt</Btn>
+        <Btn label="Duyệt thư mục" onClick={() => (at ? setAt(null) : go(batch.folder.trim()))}><FolderOpen />Duyệt</Btn>
       </Line>
-      <BrowseList nav={nav} action={(at) => at.path && (
-        <Btn label="Chọn thư mục này" variant="default" size="xs" onClick={() => { b.setFolder(at.path); nav.close() }}>Chọn{at.reports ? ` (${at.reports} report)` : ''}</Btn>
-      )} />
+      {error && <Note className="text-destructive">{error}</Note>}
+      {at && (
+        <Card>
+          <div className="flex items-center gap-1">
+            {at.parent !== null && <Btn label="Lên một cấp" variant="ghost" size="icon-xs" onClick={() => go(at.parent!)}><CornerLeftUp /></Btn>}
+            <b className="min-w-0 flex-1 truncate font-semibold" title={at.path}>{at.path || 'Máy này'}</b>
+            {at.path && <Btn label="Chọn thư mục này" variant="default" size="xs" onClick={() => { b.setFolder(at.path); setAt(null) }}>Chọn{at.reports ? ` (${at.reports} report)` : ''}</Btn>}
+          </div>
+          <div className="folders flex max-h-40 flex-col overflow-auto">
+            {at.folders.map((f) => (
+              <button key={f.path} type="button" className="flex h-6 shrink-0 items-center gap-1.5 rounded px-1.5 text-left hover:bg-accent" onClick={() => void go(f.path)}>
+                <Folder className="size-3.5 shrink-0 text-muted-foreground" /><span className="truncate">{f.name}</span>
+              </button>
+            ))}
+            {!at.folders.length && <Note className="px-1.5">Không có thư mục con.</Note>}
+          </div>
+        </Card>
+      )}
     </>
   )
 }
