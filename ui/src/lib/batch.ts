@@ -4,7 +4,7 @@ import { report } from '@/core'
 
 export type ChangeType = 'replaceText' | 'font' | 'replaceFormula' | 'schema' | 'props'
 export type Change = { key: number; type: ChangeType; find: string; replace: string; matchCase: boolean; from: string; name: string; size: string; path: string; match: string; prop: string; value: string }
-export type BatchRow = { i: number; file: string; status: 'change' | 'nochange' | 'filtered' | 'error' | 'unopenable' | 'skip' | 'done'; count: number; changes: string[]; notes: string[] }
+export type BatchRow = { i: number; file: string; status: 'change' | 'nochange' | 'filtered' | 'error' | 'unopenable' | 'skip' | 'done'; count: number; changes: string[]; notes: string[]; skipped?: number; held?: boolean }
 export type Run = { job: number; kind: 'dry' | 'apply' | 'check' | 'restore'; running: boolean; total: number; done: number; rows: BatchRow[]; error?: string; batchId?: string; cancelled?: boolean; changes?: Made[] }
 /** A change as a past batch recorded it. */
 export type Made = { type: ChangeType; find?: string; replace?: string; from?: string; name?: string; size?: number; path?: string; match?: string; set?: Record<string, unknown> }
@@ -22,6 +22,10 @@ export const batch = {
   condition: { text: '', font: '', field: '' },
   changes: [] as Change[],
   run: null as Run | null,
+  /** A run was asked for and has not answered yet. */
+  starting: false,
+  /** The settings the dry run on screen was made from. */
+  asked: '',
   /** Rows of the dry run the person unticked. */
   without: new Set<number>(),
   past: [] as Past[],
@@ -97,26 +101,43 @@ async function follow(job: number) {
 
 async function begin(kind: Run['kind'], args: object) {
   batch.error = ''
+  batch.starting = true // locks the form from the click on, not only once the worker answers
+  redraw()
   try {
     // Edits still on their way to the worker must count as unsaved.
     await report?.sync().catch(() => {})
     const { job } = await ask<{ job: number }>(kind, args)
     batch.run = { job, kind, running: true, total: 0, done: 0, rows: [] }
+    batch.starting = false
     redraw()
     await follow(job)
   } catch (e) {
     batch.error = (e as Error).message
+    batch.starting = false
     if (batch.run) batch.run.running = false
     redraw()
   }
 }
+function settings() {
+  const condition = Object.fromEntries(Object.entries(batch.condition).filter(([, v]) => v.trim()))
+  return { folder: batch.folder.trim().replace(/^"|"$/g, ''), pattern: batch.pattern.trim(), recursive: batch.recursive, condition, changes: batch.changes.map(toChange) }
+}
 export function dryRun() {
   batch.without.clear()
-  const condition = Object.fromEntries(Object.entries(batch.condition).filter(([, v]) => v.trim()))
-  return begin('dry', { folder: batch.folder.trim().replace(/^"|"$/g, ''), pattern: batch.pattern.trim(), recursive: batch.recursive, condition, changes: batch.changes.map(toChange) })
+  const asked = settings()
+  batch.asked = JSON.stringify(asked)
+  return begin('dry', asked)
 }
 export const chosenRows = () => (batch.run?.kind === 'dry' || batch.run?.kind === 'check' ? batch.run.rows.filter((r) => r.status === 'change' && !batch.without.has(r.i)) : [])
-export const apply = () => begin('apply', { job: batch.run!.job, without: [...batch.without] })
+export function apply() {
+  // What is written has to be what the form on screen says.
+  if (JSON.stringify(settings()) !== batch.asked) {
+    batch.run = null
+    batch.error = 'Thiết lập đã đổi sau khi chạy thử. Hãy chạy thử lại.'
+    return redraw()
+  }
+  return begin('apply', { job: batch.run!.job, without: [...batch.without] })
+}
 /** Restoring takes two steps: first what it would do, then the person confirms. */
 export const checkRestore = (batchId: string) => begin('check', { batchId })
 export const restore = (batchId: string) => begin('restore', { batchId })
@@ -125,6 +146,15 @@ export async function forget(batchId: string) {
   await loadPast()
 }
 export const cancel = () => ask('cancel').catch(() => {})
+/** Lets go of a file that is wrongly taken for open with unsaved edits. */
+export async function release(row: BatchRow) {
+  try {
+    await ask('release', { job: batch.run!.job, i: row.i })
+    row.held = false
+    row.notes = ['Đã bỏ khóa. Hãy chạy lại (chạy thử hoặc khôi phục) để áp dụng cho file này.']
+  } catch (e) { batch.error = (e as Error).message }
+  redraw()
+}
 export const browse = (path: string) => ask<Folders>('browse', { path })
 export async function loadPast() {
   try {

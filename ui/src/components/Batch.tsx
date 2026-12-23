@@ -1,7 +1,7 @@
 // "Sửa nhiều file": folder, filter, changes, the dry-run table, then apply, progress, cancel, restore.
 import type * as React from 'react'
 import { useState, useSyncExternalStore } from 'react'
-import { ChevronDown, ChevronRight, CornerLeftUp, Folder, FolderOpen, Plus, Trash2, X } from 'lucide-react'
+import { ChevronDown, ChevronLeft, ChevronRight, CornerLeftUp, Folder, FolderOpen, Plus, Trash2, X } from 'lucide-react'
 import { Dialog } from 'radix-ui'
 import * as b from '@/lib/batch'
 import { batch, redraw, stale, type BatchRow, type Change, type ChangeType, type Folders, type Made, type Past } from '@/lib/batch'
@@ -130,9 +130,11 @@ function ChangeCard({ c }: { c: Change }) {
 }
 
 function Form() {
-  const busy = !!batch.run?.running
+  // Nothing may change while a run reads these settings.
+  const busy = batch.starting || !!batch.run?.running
   return (
     <div className="flex w-90 shrink-0 flex-col overflow-auto border-r max-md:w-full max-md:shrink max-md:border-r-0">
+      <fieldset disabled={busy} className={cn('contents', busy && '[&_section]:opacity-60')}>
       <Section title="1. Thư mục">
         <FolderPicker />
         <Tick text="Gồm cả thư mục con" on={batch.recursive} set={(v) => { batch.recursive = v }} />
@@ -154,8 +156,9 @@ function Form() {
       </Section>
       <div className="flex flex-col gap-1.5 px-3 py-2.5">
         <Btn label="Chạy thử" variant="default" disabled={busy || !batch.folder.trim() || !batch.changes.length} onClick={b.dryRun} />
-        <Note>Chạy thử chỉ đọc file và cho biết sẽ đổi gì. Chưa file nào bị sửa.</Note>
+        <Note>{busy ? 'Đang chạy: các ô tạm khóa. Bấm Hủy ở bên kết quả nếu muốn đổi.' : 'Chạy thử chỉ đọc file và cho biết sẽ đổi gì. Chưa file nào bị sửa.'}</Note>
       </div>
+      </fieldset>
     </div>
   )
 }
@@ -203,6 +206,7 @@ function PastBatches() {
 
 function ResultRow({ row, pick }: { row: BatchRow; pick: boolean }) {
   const [open, setOpen] = useState(false)
+  const [release, setRelease] = useState(false)
   const [text, color] = STATUS[row.status]
   const more = row.changes.length + row.notes.length > 0
   return (
@@ -219,9 +223,17 @@ function ResultRow({ row, pick }: { row: BatchRow; pick: boolean }) {
         {/* The reason shows without opening the row. */}
         {row.status !== 'change' && row.status !== 'done' && row.notes[0] && <span className="min-w-0 flex-[2] truncate text-muted-foreground max-lg:hidden" title={row.notes[0]}>{row.notes[0]}</span>}
         {row.count > 0 && <span className="shrink-0 text-muted-foreground tabular-nums">{row.count} thay đổi</span>}
-        {row.notes.length > 0 && (row.status === 'change' || row.status === 'done') && <span className="shrink-0 text-warning">{row.notes.length} bỏ qua</span>}
+        {(row.status === 'change' || row.status === 'done') && !!(row.skipped || row.notes.length) && <span className="shrink-0 text-warning">{row.skipped || row.notes.length} bỏ qua</span>}
+        {row.held && <Btn label={`Bỏ khóa ${row.file}`} variant="outline" size="xs" onClick={() => setRelease(!release)}>Bỏ khóa…</Btn>}
         <span className={cn('w-24 shrink-0 text-right font-medium', color)}>{text}</span>
       </div>
+      {row.held && release && (
+        <div className="flex flex-wrap items-center gap-1.5 pr-3 pb-2 pl-9">
+          <span className="min-w-0 flex-1 basis-64 text-warning">Chỉ bỏ khóa khi chắc không còn tab nào đang sửa file này (ví dụ Orca bị đóng đột ngột). Nếu tab đó còn mở, lần lưu của nó sẽ ghi đè kết quả sửa hàng loạt.</span>
+          <Btn label="Đồng ý bỏ khóa" variant="destructive" size="xs" onClick={() => { setRelease(false); void b.release(row) }}>Bỏ khóa file này</Btn>
+          <Btn label="Giữ khóa" variant="outline" size="xs" onClick={() => setRelease(false)}>Thôi</Btn>
+        </div>
+      )}
       {open && (
         <div className="flex flex-col gap-0.5 pr-3 pb-2 pl-14 break-words">
           {row.changes.map((c, i) => <div key={i}>{c}</div>)}
@@ -233,12 +245,14 @@ function ResultRow({ row, pick }: { row: BatchRow; pick: boolean }) {
   )
 }
 
-const SHOWN = 300
+const PAGE = 300
 const HEADINGS = { dry: ['Đang chạy thử', 'Kết quả chạy thử'], apply: ['Đang áp dụng', 'Đã áp dụng'], check: ['Đang kiểm tra', 'Sẽ khôi phục'], restore: ['Đang khôi phục', 'Đã khôi phục'] }
 
 function Results() {
   const run = batch.run
   const [confirm, setConfirm] = useState<number | null>(null)
+  // What of a long list is shown: a name to search for, one status, one page. Kept for one run.
+  const [view, setView] = useState({ job: 0, name: '', status: '', page: 0 })
   if (!run) {
     return (
       <div className="results flex min-w-0 flex-1 flex-col overflow-auto max-md:flex-none max-md:overflow-visible">
@@ -253,6 +267,11 @@ function Results() {
   // Files with nothing to do are only counted: a folder holds thousands of them.
   const listed = run.rows.filter((r) => r.status !== 'nochange' && r.status !== 'filtered')
   const chosen = b.chosenRows().length
+  const at = view.job === run.job ? view : { job: run.job, name: '', status: '', page: 0 }
+  const query = at.name.trim().toLocaleLowerCase('vi')
+  const found = listed.filter((r) => (!at.status || r.status === at.status) && (!query || r.file.toLocaleLowerCase('vi').includes(query)))
+  const pages = Math.max(1, Math.ceil(found.length / PAGE))
+  const page = Math.min(at.page, pages - 1)
   const ready = run.kind === 'dry' && !run.running
   return (
     <div className="results flex min-h-0 min-w-0 flex-1 flex-col max-md:min-h-96 max-md:flex-none">
@@ -275,9 +294,25 @@ function Results() {
           <Note>File được sửa thêm sau lần đó sẽ được giữ nguyên.</Note>
         </div>
       )}
-      <div className="min-h-0 flex-1 overflow-auto">
-        {listed.slice(0, SHOWN).map((r) => <ResultRow key={`${run.job}-${r.i}`} row={r} pick={ready} />)}
-        {listed.length > SHOWN && <Note className="px-3 py-2">Còn {listed.length - SHOWN} file nữa không liệt kê ở đây; chúng vẫn nằm trong số đếm và được áp dụng.</Note>}
+      {listed.length > 10 && (
+        <div className="flex shrink-0 flex-wrap items-center gap-1.5 border-b px-3 py-1.5">
+          <Input aria-label="Lọc theo tên file" placeholder="Lọc theo tên file" className="h-7 min-w-32 flex-1" value={at.name} onChange={(e) => setView({ ...at, name: e.target.value, page: 0 })} />
+          <NativeSelect aria-label="Lọc theo trạng thái" className="h-7 w-auto" value={at.status} onChange={(e) => setView({ ...at, status: e.target.value, page: 0 })}>
+            <option value="">Mọi trạng thái</option>
+            {[...counts.keys()].filter((s) => s !== 'nochange' && s !== 'filtered').map((s) => <option key={s} value={s}>{STATUS[s][0]}</option>)}
+          </NativeSelect>
+          {pages > 1 && (
+            <span className="flex items-center gap-1 tabular-nums">
+              <Btn label="Trang trước" variant="outline" size="icon-xs" disabled={page === 0} onClick={() => setView({ ...at, page: page - 1 })}><ChevronLeft /></Btn>
+              {page * PAGE + 1}–{Math.min(found.length, (page + 1) * PAGE)} / {found.length}
+              <Btn label="Trang sau" variant="outline" size="icon-xs" disabled={page >= pages - 1} onClick={() => setView({ ...at, page: page + 1 })}><ChevronRight /></Btn>
+            </span>
+          )}
+        </div>
+      )}
+      <div key={`${run.job}-${page}`} className="min-h-0 flex-1 overflow-auto">
+        {found.slice(page * PAGE, (page + 1) * PAGE).map((r) => <ResultRow key={`${run.job}-${r.i}`} row={r} pick={ready} />)}
+        {listed.length > 0 && !found.length && <Note className="px-3 py-3">Không file nào khớp bộ lọc.</Note>}
         {!run.running && !listed.length && !run.error && <Note className="px-3 py-3">{run.kind === 'check' ? 'Không còn file nào để khôi phục.' : 'Không file nào cần sửa.'}</Note>}
       </div>
       {!run.running && (

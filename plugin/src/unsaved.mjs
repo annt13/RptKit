@@ -35,6 +35,10 @@ export function createUnsaved(root) {
     opened: (id, bytes, fresh) => note(id, bytes, fresh),
     changed: (id, bytes) => note(id, bytes, false),
     closed: (id) => change((all) => delete all[id]),
+    /** No tab is taken to hold edits over this content any more. */
+    release: (hash) => change((all) => {
+      for (const tab of Object.values(all)) if (tab.latest !== hash) tab.seen = tab.seen.filter((h) => h !== hash)
+    }),
     /** True when some tab started from this content and has changed it since. */
     async holds(hash) {
       await writing

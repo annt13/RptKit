@@ -42,7 +42,7 @@ export function createBatchPanel(log) {
       onTotal: (n) => (mine.total = n),
       onBatch: (id) => (mine.batchId = id),
       // `i` names a row in apply's list of files left out.
-      onRow: (r) => mine.rows.push({ i: mine.rows.length, path: r.path, file: r.file, status: r.status, count: r.count ?? 0, changes: r.changes ?? [], notes: r.notes ?? [] })
+      onRow: (r) => mine.rows.push({ i: mine.rows.length, path: r.path, file: r.file, status: r.status, count: r.count ?? 0, changes: r.changes ?? [], notes: r.notes ?? [], skipped: r.skipped, held: r.held })
     }
     mine.done = work(options)
       .then((result) => {
@@ -62,13 +62,15 @@ export function createBatchPanel(log) {
       plan = null
       return start('dry', async (options) => {
         const made = await batch.dryRun({ folder: resolve(folder), pattern, recursive, condition, changes }, options)
-        plan = { ...made, job: job.id }
+        // The rows as the person sees them: `i` in apply's list of files left out means these,
+        // even after another run has taken the job.
+        plan = { ...made, job: job.id, listed: job.rows }
         return made
       })
     },
     apply: ({ job: from, without = [] }) => {
       if (!plan || plan.job !== from) throw new Error('Kết quả chạy thử đã cũ. Hãy chạy thử lại.')
-      const left = new Set(job.rows.filter((r) => without.includes(r.i)).map((r) => r.path))
+      const left = new Set(plan.listed.filter((r) => without.includes(r.i)).map((r) => r.path))
       const made = plan
       const only = made.rows.filter((r) => r.status === 'change' && !left.has(r.path)).map((r) => r.path)
       if (!only.length) throw new Error('Không có file nào để sửa.')
@@ -82,6 +84,13 @@ export function createBatchPanel(log) {
     forget: async ({ batchId }) => {
       if (job?.running) throw new Error('Đang chạy một lần sửa. Hãy đợi xong rồi xóa bản sao lưu.')
       await batch.forget(batchId)
+      return {}
+    },
+    release: async ({ job: id, i }) => {
+      const row = job?.id === id && !job.running ? job.rows[i] : null
+      if (!row?.held) throw new Error('Kết quả này đã cũ. Hãy chạy lại.')
+      await batch.release(row.path)
+      row.held = false
       return {}
     },
     status: ({ job: id, after = 0 }) => {

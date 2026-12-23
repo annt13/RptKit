@@ -10,6 +10,7 @@ import { createUnsaved } from './unsaved.mjs'
 const MAX_FILES = 10_000
 const SHOWN = 40 // change lines kept per file
 const RECYCLE = 60 // files a host handles before it is replaced, to keep its memory small
+const HELD = 'Đang mở trong editor và có sửa chưa lưu.'
 
 // ---- choosing files ----
 
@@ -284,6 +285,9 @@ export async function changeReport(path, { host, workspace, backups, changes, co
     const before = []
     if (formulas) for (const [i, s] of scopes.entries()) before.push(await broken(session, s, models[i]))
     for (const change of changes) for (const [i, s] of scopes.entries()) await applyChange(session, change, s, models[i], log)
+    // The list is cut, so the count is told on its own.
+    row.skipped = log.refused + log.left
+    if (row.skipped > row.notes.length) row.notes.push(`…và ${row.skipped - row.notes.length} mục bỏ qua nữa không liệt kê.`)
     if (!row.count) return { ...row, status: log.refused ? 'error' : log.left ? 'skip' : 'nochange' }
     if (formulas) {
       for (const [i, s] of scopes.entries()) {
@@ -345,7 +349,7 @@ export function createBatch({ root = defaultBackupRoot(), hosts = 2, allow = asy
   async function one(path, expected, host, workspace, plan, write) {
     try {
       await allow(path)
-      if (await unsaved.holds(hashOf(await readFile(path)))) return { status: 'skip', changes: [], count: 0, notes: ['Đang mở trong editor và có sửa chưa lưu.'] }
+      if (await unsaved.holds(hashOf(await readFile(path)))) return { status: 'skip', changes: [], count: 0, held: true, notes: [HELD] }
     } catch (e) {
       return { status: 'error', changes: [], count: 0, notes: [e.message] }
     }
@@ -442,7 +446,7 @@ export function createBatch({ root = defaultBackupRoot(), hosts = 2, allow = asy
         const now = hashOf(await readFile(entry.path))
         if (now === entry.before) { row.notes.push('File đã đúng bản gốc.'); if (dry) row.status = 'skip' }
         else if (now !== entry.after) { row.status = 'skip'; row.notes.push('File đã được sửa sau lần này nên không khôi phục đè lên.') }
-        else if (await unsaved.holds(now)) { row.status = 'skip'; row.notes.push('Đang mở trong editor và có sửa chưa lưu.') }
+        else if (await unsaved.holds(now)) { row.status = 'skip'; row.held = true; row.notes.push(HELD) }
         else {
           const original = await readFile(join(batches, id, entry.copy))
           if (hashOf(original) !== entry.before) throw new Error('Bản sao lưu bị hỏng.')
@@ -492,5 +496,8 @@ export function createBatch({ root = defaultBackupRoot(), hosts = 2, allow = asy
     return out
   }
 
-  return { dryRun, apply, restore, history, read, usage, forget }
+  /** For a tab that is gone but still blocks its file: the person says so. */
+  const release = async (path) => unsaved.release(hashOf(await readFile(path)))
+
+  return { dryRun, apply, restore, history, read, usage, forget, release }
 }
