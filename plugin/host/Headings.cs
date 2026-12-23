@@ -122,23 +122,4 @@ partial class Doc {
       try { defs.ReportObjectController.Modify(o, next); } catch { } // a few headings refuse any change
     }
   }
-
-  // ---- section heights ----
-
-  /// Crystal makes a section taller when an object is put beyond it, and taking the object away leaves it so.
-  Dictionary<string, int> Heights() {
-    var all = new Dictionary<string, int>();
-    foreach (RasArea area in defs.ReportDefinition.Areas)
-      foreach (RasSection s in area.Sections) all[s.Name] = s.Height;
-    return all;
-  }
-
-  void Restore(Dictionary<string, int> heights, Touched touched) {
-    foreach (var was in heights) {
-      var s = defs.ReportDefinition.FindSectionByName(was.Key);
-      if (s == null || s.Height == was.Value) continue;
-      try { defs.ReportSectionController.SetProperty(s, CrReportSectionPropertyEnum.crReportSectionPropertyHeight, was.Value); } catch { continue; }
-      touched.Sections.Add(was.Key);
-    }
-  }
 }

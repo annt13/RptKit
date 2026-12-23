@@ -1,9 +1,12 @@
 // An edit must not move objects it did not touch: each kind of edit, then undo and redo, saved and reopened.
 // node test/headings.mjs <folder> [count] [shard/shards]   Prints counts and problems, never report content.
 // RPT_HOST=<exe> runs another build. ONLY=font,move limits the operations.
+// RESULTS=<folder> keeps each report's result as soon as it is done, so a stopped run carries on where it was;
+// results count only for the same host, test and ONLY.
 import { spawn } from 'node:child_process'
 import { createInterface } from 'node:readline'
-import { copyFileSync, mkdtempSync, readdirSync, rmSync } from 'node:fs'
+import { createHash } from 'node:crypto'
+import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, renameSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
@@ -14,6 +17,9 @@ const step = Math.max(1, Math.floor(all.length / +count))
 const files = all.filter((_, i) => i % step === 0).slice(0, +count).filter((_, i) => i % parts === part)
 const only = process.env.ONLY?.split(',')
 const exe = process.env.RPT_HOST ?? join(import.meta.dirname, '../bin/rpt-host.exe')
+const build = createHash('sha1').update(readFileSync(exe)).update(readFileSync(import.meta.filename)).update(only?.join() ?? '').digest('hex').slice(0, 10)
+const results = process.env.RESULTS && join(process.env.RESULTS, build)
+if (results) mkdirSync(results, { recursive: true })
 const dir = mkdtempSync(join(tmpdir(), 'rpthd-'))
 let id = 0
 const waiting = new Map()
@@ -28,23 +34,26 @@ const start = () => {
 host = start()
 async function call(cmd, args) {
   let timer
+  const begun = Date.now()
   const m = await new Promise((r) => {
     waiting.set(++id, r)
     // A hung Crystal call ends the host, so one report cannot stall the run.
-    timer = setTimeout(() => host.kill(), 180_000)
+    timer = setTimeout(() => { timedOut = true; host.kill() }, 180_000)
     host.stdin.write(JSON.stringify({ id, cmd, ...args }) + '\n')
   })
   clearTimeout(timer)
+  const ms = Date.now() - begun
+  if (ms > 10_000) slow.push(`${running || 'open'} ${cmd} ${Math.round(ms / 1000)} s`)
+  if (process.env.TRACE) console.error(`${running}\t${cmd}\t${ms} ms${m.error ? '\terror' : ''}`)
   if (m.error) throw new Error(`${cmd}: ${m.error}`)
   return m.result
 }
 
 const clean = (s) => s.replace(/\{[^}]*\}/g, '{…}').replace(/@\S+/g, '@…').replace(/[A-Z]:\\\S+/g, '…').slice(0, 150)
-const problems = {}
-/** Reports where a text or column heading came out wrong, per operation: the damage this test is mainly about. */
-const texts = {}
-let running = ''
-const note = (what, f) => (problems[what] ??= []).push(f)
+// Of the report under way; it becomes one record when the report is done.
+let problems, texts /* operations that damaged a text or column heading */, tally, edits, wrong
+let slow = [], timedOut = false, running = ''
+const note = (what) => problems.push(what)
 
 // Redo imports a picture again, under a new name.
 const map = (m) => {
@@ -77,7 +86,7 @@ let unstable = new Set()
  * Saves, reopens and compares: the file with the screen, the file with what it should equal (`want`),
  * and everything the edit did not aim at (`aimed`) with the report as opened.
  */
-const verify = async (label, f, first, want, aimed) => {
+const verify = async (label, first, want, aimed) => {
   const live = map(await call('model', { doc: 'a' }))
   const saved = await reopen()
   const off = (a, b) => differing(a, b).filter((k) => !unstable.has(k) && !harmless(a, b, first, k))
@@ -86,8 +95,8 @@ const verify = async (label, f, first, want, aimed) => {
     if (!keys.length) return
     fine = false
     const detail = what(a, b, keys)
-    note(`${label}: ${text} [${detail}]`, f)
-    if (/kind (2|12):/.test(detail)) (texts[running] ??= new Set()).add(f)
+    note(`${label}: ${text} [${detail}]`)
+    if (/kind (2|12):/.test(detail)) texts.add(running)
   }
   fail('saved file differs from the screen', live, saved, off(live, saved))
   if (want) fail('saved file differs from before', want, saved, off(want, saved))
@@ -153,121 +162,139 @@ const OPS = {
   text: (m) => { const t = m.objects.find((o) => o.kind === 2 && !o.locked); return t ? [{ op: 'set', name: t.name, props: { b: !t.b } }] : null }
 }
 
-const tally = {}
-let n = 0, edits = 0
-const bad = new Set()
-let at = 0, clock = Date.now()
+const records = new Map()
+const saved = (f) => { try { return results ? JSON.parse(readFileSync(join(results, f + '.json'), 'utf8')) : null } catch { return null } }
+let at = 0, unfinished = 0
 for (const f of files) {
-  // Progress goes to stderr, so a long run shows where it is.
-  if (at) console.error(`${at}/${files.length} done, last ${Math.round((Date.now() - clock) / 1000)} s, ${bad.size} failed`)
-  at++; clock = Date.now()
-  src = join(dir, 'a.rpt'); out = join(dir, `b${id}.rpt`)
-  let m, first, base
-  try {
-    copyFileSync(join(folder, f), src)
-    m = await call('open', { doc: 'a', path: src })
-    first = map(m)
-    base = await reopen()
-  } catch (e) { note(`(skipped) ${clean(e.message)}`, f); await call('close', { doc: 'a' }).catch(() => {}); if (/HOST EXIT/.test(e.message)) host = start(); continue }
-  n++
-  // Objects that already change on an untouched save say nothing about an edit.
-  unstable = new Set(differing(first, base))
-  if (unstable.size) note('(already differs after an untouched save)', f)
-
-  /** Runs one scenario on a fresh copy of the report and counts it. */
-  const scenario = async (name, run) => {
-    if (only && !only.includes(name)) return
-    running = name
+  at++
+  const done = saved(f)
+  if (done) { records.set(f, done); continue }
+  const clock = Date.now()
+  problems = []; texts = new Set(); tally = {}; edits = 0; wrong = false; slow = []; timedOut = false; running = ''
+  let skipped = false
+  await (async () => {
+    src = join(dir, 'a.rpt'); out = join(dir, `b${id}.rpt`)
+    let m, first, base
     try {
-      const m = await call('open', { doc: 'a', path: src })
-      let wrong = false, ran = false
-      const check = async (label, want, aimed) => {
-        const r = await verify(label, f, first, want, aimed)
-        if (!r.fine) wrong = true
-        return r.saved
-      }
-      /** An edit, or null when Crystal or the host refuses it. */
-      const edit = async (ops, scope = null) => {
-        ran = true
-        const t = (tally[name] ??= { done: 0, refused: 0, bad: 0 })
-        try { const r = await call('edit', { doc: 'a', scope, ops }); t.done++; edits++; return r }
-        catch (e) { t.refused++; note(`(refused) ${name}: ${clean(e.message)}`, f); return null }
-      }
-      await run(m, edit, check)
-      if (ran && wrong) { (tally[name] ??= { done: 0, refused: 0, bad: 0 }).bad++; bad.add(f) }
-    } catch (e) {
-      note(`${name} | ${clean(e.message)}`, f); bad.add(f)
-      if (/HOST EXIT/.test(e.message)) host = start()
-    }
-  }
+      copyFileSync(join(folder, f), src)
+      m = await call('open', { doc: 'a', path: src })
+      first = map(m)
+      base = await reopen()
+    } catch (e) { skipped = true; note(`(skipped) ${clean(e.message)}`); await call('close', { doc: 'a' }).catch(() => {}); if (/HOST EXIT/.test(e.message)) host = start(); return }
+    // Objects that already change on an untouched save say nothing about an edit.
+    unstable = new Set(differing(first, base))
+    if (unstable.size) note('(already differs after an untouched save)')
 
-  for (const [name, make] of Object.entries(OPS))
-    await scenario(name, async (m, edit, check) => {
-      const ops = make(m)
-      if (!ops) return
-      if (!ops.length) return
-      const patch = await edit(ops)
-      if (!patch) return void (await check(`${name} refused`, first))
-      // Headings that leave with a deleted field are meant to.
-      const after = await check(`${name} apply`, undefined, new Set([...aims(ops), ...(patch.removed ?? [])]))
-      for (const op of ops.filter((o) => o.op === 'set')) {
-        const got = JSON.parse(after.get(op.name) ?? '{}')
-        const wrong = Object.keys(op.props).filter((p) => 'xywh'.includes(p) && Math.abs(got[p] - op.props[p]) > 1)
-        if (wrong.length) { note(`${name}: asked ${wrong.join('+')} not saved for kind ${got.kind}`, f); bad.add(f) }
+    /** Runs one scenario on a fresh copy of the report and counts it. */
+    const scenario = async (name, run) => {
+      if (only && !only.includes(name)) return
+      running = name
+      try {
+        const m = await call('open', { doc: 'a', path: src })
+        let failed = false, ran = false
+        const check = async (label, want, aimed) => {
+          const r = await verify(label, first, want, aimed)
+          if (!r.fine) failed = true
+          return r.saved
+        }
+        /** An edit, or null when Crystal or the host refuses it. */
+        const edit = async (ops, scope = null) => {
+          ran = true
+          const t = (tally[name] ??= { done: 0, refused: 0, bad: 0 })
+          try { const r = await call('edit', { doc: 'a', scope, ops }); t.done++; edits++; return r }
+          catch (e) { t.refused++; note(`(refused) ${name}: ${clean(e.message)}`); return null }
+        }
+        await run(m, edit, check)
+        if (ran && failed) { (tally[name] ??= { done: 0, refused: 0, bad: 0 }).bad++; wrong = true }
+      } catch (e) {
+        note(`${name} | ${clean(e.message)}`); wrong = true
+        if (/HOST EXIT/.test(e.message)) host = start()
       }
-      await call('undo', { doc: 'a' })
-      await check(`${name} undo`, first)
-      await call('redo', { doc: 'a' })
-      await check(`${name} redo`, after)
+    }
+
+    for (const [name, make] of Object.entries(OPS))
+      await scenario(name, async (m, edit, check) => {
+        const ops = make(m)
+        if (!ops) return
+        if (!ops.length) return
+        const patch = await edit(ops)
+        if (!patch) return void (await check(`${name} refused`, first))
+        // Headings that leave with a deleted field are meant to.
+        const after = await check(`${name} apply`, undefined, new Set([...aims(ops), ...(patch.removed ?? [])]))
+        for (const op of ops.filter((o) => o.op === 'set')) {
+          const got = JSON.parse(after.get(op.name) ?? '{}')
+          const off = Object.keys(op.props).filter((p) => 'xywh'.includes(p) && Math.abs(got[p] - op.props[p]) > 1)
+          if (off.length) { note(`${name}: asked ${off.join('+')} not saved for kind ${got.kind}`); wrong = true }
+        }
+        await call('undo', { doc: 'a' })
+        await check(`${name} undo`, first)
+        await call('redo', { doc: 'a' })
+        await check(`${name} redo`, after)
+      })
+
+    // Save between edits, then walk back and forth: what one save settled, the next edit may unsettle.
+    await scenario('chain', async (m, edit, check) => {
+      const states = [first], aimed = new Set()
+      for (const step of ['font', 'position', 'add', 'delete', 'colour']) {
+        const ops = OPS[step](await call('model', { doc: 'a' }))
+        const patch = ops && await edit(ops)
+        if (!patch) continue
+        for (const k of [...aims(ops), ...(patch.removed ?? [])]) aimed.add(k)
+        states.push(await check(`chain ${step}`, undefined, aimed))
+      }
+      if (states.length === 1) return
+      for (let i = states.length - 2; i >= 0; i--) { await call('undo', { doc: 'a' }); await check('chain undo', states[i]) }
+      for (let i = 1; i < states.length; i++) await call('redo', { doc: 'a' })
+      await check('chain redo', states.at(-1))
     })
 
-  // Save between edits, then walk back and forth: what one save settled, the next edit may unsettle.
-  await scenario('chain', async (m, edit, check) => {
-    const states = [first], aimed = new Set()
-    for (const step of ['font', 'position', 'add', 'delete', 'colour']) {
-      const ops = OPS[step](await call('model', { doc: 'a' }))
-      const patch = ops && await edit(ops)
-      if (!patch) continue
-      for (const k of [...aims(ops), ...(patch.removed ?? [])]) aimed.add(k)
-      states.push(await check(`chain ${step}`, undefined, aimed))
-    }
-    if (states.length === 1) return
-    for (let i = states.length - 2; i >= 0; i--) { await call('undo', { doc: 'a' }); await check('chain undo', states[i]) }
-    for (let i = 1; i < states.length; i++) await call('redo', { doc: 'a' })
-    await check('chain redo', states.at(-1))
-  })
-
-  // Fields inside a subreport have headings too, and saving must settle every report that was edited.
-  await scenario('subreport', async (m, edit) => {
-    for (const sub of m.data.subs.slice(0, 2)) {
-      const inner = await call('model', { doc: 'a', scope: sub })
-      const ops = OPS.font(inner)
-      if (!ops) continue
-      const was = map(inner)
-      if (!(await edit(ops, sub))) continue
-      const live = map(await call('model', { doc: 'a', scope: sub }))
-      await call('model', { doc: 'a', scope: null })
-      await call('save', { doc: 'a', path: out })
-      const main = map(await call('open', { doc: 'b', path: out }))
-      const saved = map(await call('model', { doc: 'b', scope: sub }))
-      await call('close', { doc: 'b' })
-      const off = differing(live, saved).filter((k) => !harmless(live, saved, was, k))
-      const outside = differing(first, main).filter((k) => !unstable.has(k))
-      if (off.length || outside.length) {
-        note(`subreport: saved file differs [${what(live, saved, off)}|${what(first, main, outside)}]`, f)
-        bad.add(f); tally.subreport.bad++
+    // Fields inside a subreport have headings too, and saving must settle every report that was edited.
+    await scenario('subreport', async (m, edit) => {
+      for (const sub of m.data.subs.slice(0, 2)) {
+        const inner = await call('model', { doc: 'a', scope: sub })
+        const ops = OPS.font(inner)
+        if (!ops) continue
+        const was = map(inner)
+        if (!(await edit(ops, sub))) continue
+        const live = map(await call('model', { doc: 'a', scope: sub }))
+        await call('model', { doc: 'a', scope: null })
+        await call('save', { doc: 'a', path: out })
+        const main = map(await call('open', { doc: 'b', path: out }))
+        const saved = map(await call('model', { doc: 'b', scope: sub }))
+        await call('close', { doc: 'b' })
+        const off = differing(live, saved).filter((k) => !harmless(live, saved, was, k))
+        const outside = differing(first, main).filter((k) => !unstable.has(k))
+        if (off.length || outside.length) {
+          note(`subreport: saved file differs [${what(live, saved, off)}|${what(first, main, outside)}]`)
+          wrong = true; tally.subreport.bad++
+        }
+        await call('undo', { doc: 'a' })
       }
-      await call('undo', { doc: 'a' })
-    }
-  })
-  await call('close', { doc: 'a' }).catch(() => {})
+    })
+    await call('close', { doc: 'a' }).catch(() => {})
+  })()
+  // A call that ran out of time says nothing certain (the computer may have slept): run this report again.
+  if (timedOut) { unfinished++; console.error(`${at}/${files.length} TIMED OUT, not recorded: ${f} (${slow.join(', ')})`); continue }
+  const record = { skipped, problems, texts: [...texts], tally, edits, wrong, slow, seconds: Math.round((Date.now() - clock) / 1000) }
+  records.set(f, record)
+  if (results) { writeFileSync(join(results, f + '.tmp'), JSON.stringify(record)); renameSync(join(results, f + '.tmp'), join(results, f + '.json')) }
+  // Progress goes to stderr, so a long run shows where it is.
+  console.error(`${at}/${files.length} done, ${record.seconds} s${wrong ? ', FAILED' : ''}${slow.length ? ' (slow: ' + slow.join(', ') + ')' : ''}`)
 }
 host.stdin.end()
-console.log(`${n - bad.size}/${n} reports passed (${files.length - n} skipped: Crystal cannot open or save them untouched), ${edits} batches of edits`)
-console.log('reports per operation (done/refused/wrong):', Object.entries(tally).map(([k, t]) => `${k} ${t.done}/${t.refused}/${t.bad}`).join(', '))
-for (const [k, v] of Object.entries(problems)) console.log(`${v.length}x ${k}\n    ${[...new Set(v)].slice(0, 4).join(', ')}`)
-console.log('texts damaged, reports per operation:', JSON.stringify(Object.fromEntries(Object.entries(texts).map(([k, v]) => [k, [...v]]))))
-console.log('failed:', JSON.stringify([...bad]))
+
+const all2 = [...records], counted = all2.filter(([, r]) => !r.skipped), bad = counted.filter(([, r]) => r.wrong).map(([f]) => f)
+const sums = {}, notes = {}, damaged = {}
+for (const [f, r] of all2) {
+  for (const [k, v] of Object.entries(r.tally)) { const s = (sums[k] ??= { done: 0, refused: 0, bad: 0 }); for (const x in s) s[x] += v[x] }
+  for (const k of r.problems) (notes[k] ??= []).push(f)
+  for (const k of r.texts) (damaged[k] ??= []).push(f)
+}
+console.log(`build ${build}: ${counted.length - bad.length}/${counted.length} reports passed (${all2.length - counted.length} skipped: Crystal cannot open or save them untouched), ${all2.reduce((a, [, r]) => a + r.edits, 0)} batches of edits${unfinished ? `, ${unfinished} NOT FINISHED` : ''}`)
+console.log('reports per operation (done/refused/wrong):', Object.entries(sums).map(([k, s]) => `${k} ${s.done}/${s.refused}/${s.bad}`).join(', '))
+for (const [k, v] of Object.entries(notes)) console.log(`${v.length}x ${k}\n    ${[...new Set(v)].slice(0, 4).join(', ')}`)
+console.log('reports with a damaged text or heading:', new Set(Object.values(damaged).flat()).size, '| per operation:', Object.entries(damaged).map(([k, v]) => `${k} ${new Set(v).size}`).join(', ') || 'none')
+console.log('failed:', JSON.stringify(bad))
 if (host.exitCode === null) await new Promise((r) => host.on('exit', r))
 rmSync(dir, { recursive: true, force: true })
-if (bad.size) process.exitCode = 1
+if (bad.length || unfinished) process.exitCode = 1

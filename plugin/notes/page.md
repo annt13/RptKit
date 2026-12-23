@@ -24,7 +24,63 @@
 2. **Report có khổ riêng** (`DissociatePageSizeAndPrinterPaperSize`): đổi hướng hoặc mã khổ **không đổi kích thước trang**. Muốn xoay phải hoán hai cạnh bằng `ModifyUserPaperSize`; muốn về khổ chuẩn phải đặt `Dissociate = false` cùng lúc.
 3. **Lề cả bốn bằng 0, đổi hướng**: Crystal tự thêm lề trái/phải 1800 twip. Host đặt lại lề sau khi đổi.
 4. `SavedPaperName` không tự đổi theo khổ mới (vẫn "A4" khi đã là A5). Host ghi tên mới khi chọn khổ chuẩn.
-5. **Sửa một field (kể cả `Modify` không đổi gì) làm lần lưu sau đổi X/rộng của một tiêu đề cột liên kết**, trong khi phiên đang mở vẫn đọc ra giá trị cũ. `Modify` lại các text (không đổi gì) sau đó thì giữ được. **Host mới chỉ áp dụng cho thao tác xoay** (`Settle` trong `Page.cs`). Lỗi này vẫn còn với các thao tác khác trên field (font, màu, định dạng, vị trí…): muốn sửa, bỏ điều kiện `rot` ở biến `turns` trong nhánh `set` của `RptHost.cs`, rồi chạy lại `batch3.mjs`.
+5. **Sửa field làm tiêu đề cột bị đổi X/rộng** (mất dữ liệu thầm lặng). Đã sửa cho mọi thao tác, xem mục "Giữ nguyên tiêu đề cột" bên dưới. Có hai cơ chế:
+   - Sau khi `Modify` một field (đổi font, màu, viền…), **lần lưu sau** ghi lại X/rộng của tiêu đề, trong khi phiên đang mở vẫn đọc ra giá trị cũ. Phần lớn tiêu đề bị ảnh hưởng là text thường (kind 2) ở page header, SDK không báo liên kết nào.
+   - Đổi X/rộng của field thì Crystal **dời tiêu đề ngay trong phiên**, editor không được báo (patch không có nó) và undo không trả về.
+6. `ReportObjectController.Remove` một field vừa thêm/nhân đôi có thể **kéo theo một tiêu đề cột có sẵn** (Crystal gắn nó với tên mới). Undo của add/nhân đôi giờ giữ lại.
+7. Một số ít text: `Modify` không đổi gì cũng làm **cả report không lưu được** (gặp 1/398 report). Phải thử trước trên bản sao.
+
+## Giữ nguyên tiêu đề cột (`host/Headings.cs`)
+- **Trước mỗi lần lưu** (lưu, xem trước, bản lưu cho undo, lưu thử): nếu có field đã bị sửa/thêm/xóa thì `Modify` lại mọi text (không đổi gì). Đo trên 398 report, 12.228 text: so từng thuộc tính sâu không thấy gì đổi, khoảng 0,23 ms mỗi text. Thao tác kéo thả không tốn thêm.
+- Lần đầu trong mỗi report, thử trước trên bản sao của file lúc mở (mở, `Modify`, lưu); text nào làm hỏng việc lưu thì tìm bằng chia đôi và bỏ qua.
+- **Sau mỗi lô sửa, undo, redo**: text nào không phải đích của lô mà bị dời/đổi cỡ thì đặt lại chỗ cũ.
+- Subreport: xử lý theo từng subreport đã sửa.
+- Khi ghép: mọi lệnh lưu report đang mở phải gọi `Write(path)`, không gọi `report.SaveAs`. Trên `annt13/rpt-integrate` (74dc857), `PlaceRunning` trong `Running.cs` còn `report.SaveAs(trial)`.
+
+### Kiểm tra cuối (bản cuối)
+Một report lớn (24 MB, 56 đối tượng) và một report thường (16 KB, 41 đối tượng): đổi font, kéo một field, lưu, mở lại: không tiêu đề nào đổi (cả bản cũ lẫn mới, hai report này vốn không bị).
+
+| | font: sửa / lưu lần đầu | kéo: sửa / lưu lần đầu |
+|---|---|---|
+| Lớn, cũ → mới | 8 → 8 ms / 163 → 211 ms | 1 → 1 ms / 233 → 163 ms |
+| Thường, cũ → mới | 32 → 22 ms / 130 → 417 ms | 1 → 2 ms / 91 → 475 ms |
+
+### Các bộ test khác: **bị dừng theo quyết định của người dùng, không phải đạt toàn bộ**
+| Bộ | Đã chạy xong | Ghi chú |
+|---|---|---|
+| `corpus.mjs` | 100/100 đạt | bản còn đoạn trả chiều cao; chưa chạy lại |
+| `batch3.mjs` | 90 report, 83 đạt, 7 lỗi | lỗi do đoạn trả chiều cao; bỏ xong chỉ thử lại 1 trong 7 report (đạt), **6 report còn lại và cả bộ chưa chạy lại** |
+| `batch4.mjs` | chỉ 2/9 phần: 20/20 đạt | 7 phần bị cắt |
+| `page.mjs` | chưa phần nào xong | |
+| `ui-*.mjs` | chưa chạy | UI không đổi |
+| `headings.mjs` | 120 report: cũ 21 lỗi (20 hỏng tiêu đề), mới 1 lỗi | trước khi bỏ đoạn trả chiều cao; chưa chạy lại |
+
+### Còn lại, chưa sửa
+- Một report (`rpt_ds_cls_bs_th.rpt`): sau khi undo xóa field, màn hình đúng nhưng lúc lưu Crystal nới một section từ 332 lên 675 twip và kéo dài đường kẻ trong đó. Bản cũ cũng vậy.
+- Khi lưu, Crystal nới section cho vừa viền mới thêm; editor chỉ thấy sau khi mở lại.
+- Field vừa thêm: định dạng mặc định Crystal điền lúc lưu, màn hình chưa có.
+- Undo thêm đối tượng, chèn ảnh, chuyển section có thể để section cao hơn trước (Crystal tự nới, có sẵn từ bản cũ). Đã thử trả lại chiều cao khi undo nhưng làm report không lưu được sau "undo hết" ("Invalid section height", 7/90 report của `batch3.mjs`), nên đã bỏ.
+- Người dùng muốn tiêu đề đi theo field thì phải chọn cả hai (trước đây Crystal tự kéo theo nhưng editor không hiện).
+
+### Đo trước/sau
+Bảng dưới đo trên bản **còn** đoạn trả chiều cao section (sau đó đã bỏ); chưa chạy lại trên bản cuối. Đoạn đã bỏ chỉ liên quan chiều cao section, phép so của `headings.mjs` vốn cho qua section cao hơn.
+`headings.mjs` trên 120 report (gồm mọi report đã biết bị ảnh hưởng; không phải mẫu ngẫu nhiên):
+
+| | Bản cũ (d58816c) | Bản mới |
+|---|---|---|
+| Report đạt | 99/120 | 119/120 |
+| Report có text/tiêu đề cột bị hỏng | 20 | 0 |
+
+Bản cũ, số report hỏng theo thao tác: font, cỡ chữ, màu, viền, điều kiện 19; vị trí, độ rộng 20; định dạng số/ngày 15; sửa xen kẽ lưu 20; kéo cả field lẫn tiêu đề 6; kéo một field, chuyển section, nhân đôi 1. Thêm, xóa, ảnh, công thức: không thấy text nào hỏng.
+
+Thời gian (4 report lớn, 144–339 đối tượng, bản cũ → mới):
+
+| Thao tác | Cũ | Mới |
+|---|---|---|
+| Kéo một field | 0–1 ms | 1–3 ms |
+| Đổi font mọi field | 7–24 ms | 8–26 ms |
+| Lưu lần đầu sau khi sửa field | 0,19–2,5 s | 0,69–3,1 s (thêm 0,5–0,6 s, một lần mỗi report) |
+| Các lần lưu sau | 82–152 ms | 154–224 ms |
 
 ## API đã kiểm chứng
 - `report.ReportClientDocument.PrintOutputController`:
@@ -50,9 +106,11 @@ node test/ui-page.mjs <copy>/v_hoadonvienphi_chitiet.save.rpt   # cần UI_DEPS;
 node test/corpus.mjs ..\Report 100 0/2         # và 1/2
 node test/batch3.mjs ..\Report 90 0/3          # đến 2/3
 node test/batch4.mjs ..\Report 90 0/9          # đến 8/9
+# Tiêu đề cột: thư mục bản sao; RESULTS giữ kết quả từng report để chạy tiếp khi bị ngắt
+RESULTS=<thư mục> node test/headings.mjs <thư mục copy> 120 0/4    # đến 3/4
 ```
 
-### Kết quả (22/12/2026)
+### Kết quả lần trước (22/12/2026, d58816c, trước thay đổi về tiêu đề cột)
 | Bộ | Kết quả |
 |---|---|
 | `npm run typecheck` | 0 lỗi |

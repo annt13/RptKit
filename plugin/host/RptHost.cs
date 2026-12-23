@@ -134,7 +134,7 @@ class Touched {
   public bool Full;
 }
 
-class Batch { public string Scope; public List<Step> Steps = new List<Step>(); public Touched Touched = new Touched(); public Dictionary<string, int> Heights; }
+class Batch { public string Scope; public List<Step> Steps = new List<Step>(); public Touched Touched = new Touched(); }
 
 partial class Doc {
   ReportDocument report;
@@ -449,7 +449,7 @@ partial class Doc {
 
   public Dict Edit(IList ops) {
     texts = null;
-    var batch = new Batch { Scope = scope, Heights = Heights() };
+    var batch = new Batch { Scope = scope };
     wanted = Places();
     var added = new List<string>();
     try {
@@ -462,7 +462,6 @@ partial class Doc {
     } catch {
       // All or nothing: a half-applied batch would leave the editor and the report apart.
       for (var i = batch.Steps.Count - 1; i >= 0; i--) { batch.Steps[i].Undo(); Watch(batch.Touched); }
-      Restore(batch.Heights, batch.Touched);
       wanted = Places(); // undoing put the intended places back
       throw;
     }
@@ -482,7 +481,6 @@ partial class Doc {
     wanted = Places();
     for (var i = b.Steps.Count - 1; i >= 0; i--) { b.Steps[i].Undo(); Watch(b.Touched); }
     Hold(wanted);
-    Restore(b.Heights, b.Touched);
     redo.Push(b);
     return Patch(b.Touched);
   }
