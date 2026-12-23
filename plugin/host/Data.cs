@@ -154,8 +154,11 @@ partial class Doc {
         try {
           var bad = BadFormulas();
           var before = AllObjects().Select(o => o.Name).ToList();
+          var places = Places();
           change();
-          report.SaveAs(trial);
+          Hold(places);
+          unsettled.Add(scope ?? "");
+          Write(trial);
           Load(trial);
           if (verify != null) verify();
           var worse = BadFormulas().Except(bad).ToList();

@@ -77,18 +77,6 @@ partial class Doc {
     return (int)Math.Round(n);
   }
 
-  /// SDK bug: after a field is modified, saving may rewrite the place and width of a column heading linked to
-  /// it, while the open report still shows the old ones. Modifying the texts again, unchanged, keeps them.
-  bool unsettled;
-  void Settle() {
-    if (!unsettled) return;
-    unsettled = false;
-    foreach (var name in AllObjects().Where(o => o is CrystalDecisions.ReportAppServer.ReportDefModel.ISCRTextObject && BrokenFormula(o) == null).Select(o => o.Name).ToList()) {
-      var text = Find(name);
-      try { defs.ReportObjectController.Modify(text, text.Clone(true)); } catch { } // a few headings refuse any change
-    }
-  }
-
   /// { paper: "A4"|"A5"|"A3"|"Letter"|"custom" (with w, h), orient: 1|2, margins: [left, top, right, bottom] }
   Step PlanPage(Dict op, Touched touched) {
     if (scope != null) throw new Exception("Khổ giấy thuộc report chính. Hãy về report chính để đổi.");

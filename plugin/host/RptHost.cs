@@ -134,7 +134,7 @@ class Touched {
   public bool Full;
 }
 
-class Batch { public string Scope; public List<Step> Steps = new List<Step>(); public Touched Touched = new Touched(); }
+class Batch { public string Scope; public List<Step> Steps = new List<Step>(); public Touched Touched = new Touched(); public Dictionary<string, int> Heights; }
 
 partial class Doc {
   ReportDocument report;
@@ -146,7 +146,7 @@ partial class Doc {
   Dictionary<string, ISCRReportObject> texts; // copies of text objects from when the current batch began
   public long Used;
 
-  public Doc(string path) { Load(path); }
+  public Doc(string path) { original = File.ReadAllBytes(path); Load(path); }
 
   void Load(string path) {
     var next = new ReportDocument();
@@ -156,6 +156,7 @@ partial class Doc {
     } catch { Free(next); throw; }
     var old = report;
     report = next;
+    unsettled.Clear(); // what was saved is already settled
     if (old != null) Free(old);
   }
 
@@ -169,7 +170,7 @@ partial class Doc {
   /// So a report that failed once is never saved again: the editor reads its last good copy back.
   public bool Failed;
   public void Save(string path) {
-    try { report.SaveAs(path); } catch { Failed = true; throw; }
+    try { Write(path); } catch { Failed = true; throw; }
   }
 
   // ---- reading ----
@@ -448,21 +449,24 @@ partial class Doc {
 
   public Dict Edit(IList ops) {
     texts = null;
-    var batch = new Batch { Scope = scope };
+    var batch = new Batch { Scope = scope, Heights = Heights() };
+    wanted = Places();
     var added = new List<string>();
     try {
       foreach (Dict op in ops) {
         var step = Plan(op, batch.Touched, added);
         step.Do();
         batch.Steps.Add(step);
+        Watch(batch.Touched);
       }
     } catch {
       // All or nothing: a half-applied batch would leave the editor and the report apart.
-      for (var i = batch.Steps.Count - 1; i >= 0; i--) batch.Steps[i].Undo();
-      Settle();
+      for (var i = batch.Steps.Count - 1; i >= 0; i--) { batch.Steps[i].Undo(); Watch(batch.Touched); }
+      Restore(batch.Heights, batch.Touched);
+      wanted = Places(); // undoing put the intended places back
       throw;
     }
-    Settle();
+    Hold(wanted);
     undo.Push(batch);
     redo.Clear();
     var patch = Patch(batch.Touched);
@@ -475,8 +479,10 @@ partial class Doc {
     if (undo.Count == 0) return Patch(new Touched());
     var b = undo.Pop();
     Follow(b);
-    for (var i = b.Steps.Count - 1; i >= 0; i--) b.Steps[i].Undo();
-    Settle();
+    wanted = Places();
+    for (var i = b.Steps.Count - 1; i >= 0; i--) { b.Steps[i].Undo(); Watch(b.Touched); }
+    Hold(wanted);
+    Restore(b.Heights, b.Touched);
     redo.Push(b);
     return Patch(b.Touched);
   }
@@ -486,8 +492,9 @@ partial class Doc {
     if (redo.Count == 0) return Patch(new Touched());
     var b = redo.Pop();
     Follow(b);
-    foreach (var s in b.Steps) s.Do();
-    Settle();
+    wanted = Places();
+    foreach (var s in b.Steps) { s.Do(); Watch(b.Touched); }
+    Hold(wanted);
     undo.Push(b);
     return Patch(b.Touched);
   }
@@ -542,10 +549,9 @@ partial class Doc {
         foreach (var key in new[] { "csup", "ccolor" })
           if (props.ContainsKey(key)) RequireCondition((string)props[key], key == "csup" ? "Điều kiện ẩn" : "Màu theo điều kiện", before as RasFieldObject);
         Apply(after, props);
-        var turns = props.ContainsKey("rot") && before is RasFieldObject; // see Settle
         return new Step {
-          Do = () => { defs.ReportObjectController.Modify(Find(name), after.Clone(true)); unsettled |= turns; },
-          Undo = () => { defs.ReportObjectController.Modify(Find(name), before.Clone(true)); unsettled |= turns; }
+          Do = () => { defs.ReportObjectController.Modify(Find(name), after.Clone(true)); Expect(after); },
+          Undo = () => { defs.ReportObjectController.Modify(Find(name), before.Clone(true)); Expect(before); }
         };
       }
       case "delete": {
@@ -572,7 +578,7 @@ partial class Doc {
         List<ISCRReportObject> headings = null;
         return new Step {
           Do = () => headings = Remove(name, touched),
-          Undo = () => { AddTo(copy, section); foreach (var x in headings) AddTo(x, x.SectionName); }
+          Undo = () => { AddTo(copy, section); Expect(copy); foreach (var x in headings) { AddTo(x, x.SectionName); Expect(x); } }
         };
       }
       case "move": { // to another section, under the same name
@@ -586,8 +592,8 @@ partial class Doc {
         FindSection(to);
         RefuseFixed(before);
         return new Step {
-          Do = () => Swap(name, after, to, from, before, touched),
-          Undo = () => Swap(name, before, from, to, after, touched)
+          Do = () => { Swap(name, after, to, from, before, touched); Expect(after); },
+          Undo = () => { Swap(name, before, from, to, after, touched); Expect(before); }
         };
       }
       case "add": return PlanAdd(op, touched, added);
@@ -799,7 +805,8 @@ partial class Doc {
     added.Add(name);
     return new Step {
       Do = () => AddTo(o, section),
-      Undo = () => defs.ReportObjectController.Remove(Find(name))
+      // Crystal may tie an existing heading to the new name: it must not leave with the object.
+      Undo = () => { foreach (var h in Remove(name, touched)) if (h.Name != name) AddTo(h, h.SectionName); }
     };
   }
 
@@ -972,11 +979,11 @@ partial class Doc {
     snapshots.Add(trial);
     return new Step {
       Do = () => {
-        report.SaveAs(snapshot);
+        Write(snapshot);
         RemoveFormula(name);
         try {
           if (FindFormula(name) != null) throw new Exception();
-          report.SaveAs(trial);
+          Write(trial);
           if (FindFormula(name) != null) throw new Exception();
         }
         catch {
