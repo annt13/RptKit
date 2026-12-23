@@ -27,7 +27,9 @@ Kéo thả, đổi cỡ, căn chỉnh, đường gióng, copy/paste giữa các 
 - **Lưu an toàn** (MCP, sửa hàng loạt, `src/session.mjs`): lưu tạm → mở lại, so đối tượng, section, công thức, field, trang (khổ, lề), tab Dữ liệu (gồm running total) ở mọi nơi đã sửa → sao lưu gốc → ghi cạnh file đích rồi đổi tên đè (nguyên tử). Từ chối nếu file trên đĩa đã đổi hoặc chỉ đọc. Khác biệt Crystal tự gây ra khi lưu bản không sửa được trừ ra.
 - `src/unsaved.mjs`: worker ghi (bằng hash, `backups.unsaved.json` cạnh thư mục backup) file đang có sửa chưa lưu; MCP và sửa hàng loạt bỏ qua chúng.
 - **MCP** (`mcp/`): stdio, không dependency, bản đặc tả 2026-07-28 (`server/discover`) và bắt tay `initialize` cũ. **Thêm op mới**: một dòng trong `mcp/ops.mjs` (schema, kiểm tra và mô tả đều sinh từ đó); op nhận đường dẫn phải qua `roots.resolve`. `safeData` liệt kê từng trường được phép (đừng đổi sang `...t`); `hideSources` trong `session.mjs` xóa tên server/database/user khỏi thông báo lỗi.
-- **Sửa hàng loạt** (`src/batch.mjs`): 2 host song song, thay host sau 60 file; chạy thử làm mọi bước trừ ghi; sổ ghi trước khi đổi file (`backups\batches\<id>`). Một đối tượng bị từ chối chỉ bị bỏ qua; riêng đổi schema thì cả file không đổi.
+- **Sửa hàng loạt** (`src/batch.mjs`): 2 host song song, thay host sau 60 file; chạy thử làm mọi bước trừ ghi; sổ ghi trước khi đổi file (`backups\batches\<id>`). Một đối tượng bị từ chối chỉ bị bỏ qua; riêng đổi schema thì cả file không đổi. Đổi font/cỡ dùng `set` với `runFont {from, name, size}` (chỉ đoạn khớp; model có `runs` khi một đối tượng trộn định dạng). Lệnh host `places` (`host/FieldPlaces.cs`) liệt kê mọi chỗ chứa công thức hoặc tên field, cho điều kiện "dùng field", ghi chú chỗ không sửa được, và để bản in thật không thay một công thức đang được tính toán dùng. **Thêm loại nơi mới thì thêm ở đó.** Sổ ghi lỗi sau khi file đã thay thì chỉ là cảnh báo, không bao giờ báo file đó lỗi.
+- **Thư mục tạm** `orca-rpt-*` mang file dấu ghi PID; lần khởi động sau chỉ xóa thư mục có dấu của plugin và tiến trình đã mất.
+- **Schema**: .NET tự tải `include`/`import` kể cả khi `XmlResolver=null`; `RequireLocalSchema` chặn trước.
 
 ## Kiến trúc
 
@@ -120,6 +122,7 @@ Mọi test chạy trên bản copy trong thư mục tạm và chỉ in số đ�
 | `node test/running.mjs ..\Report 100 0/4` | Running total, giá trị in ra (tự build `running-values.cs`), cả field công thức |
 | `node test/source.mjs ..\Report 100 0/4` | Dữ liệu XML, ODBC/OLE DB qua Access (`data.mjs`, `access.ps1` tạo dữ liệu bịa) |
 | `node test/batch-files.mjs ..\Report 96 0/2` (và `1/2`) | Sửa nhiều file: chạy thử, áp dụng, khôi phục |
+| `node test/review.mjs ..\Report` (thêm tên mục để chạy riêng) | Hồi quy cho các lỗi review tìm thấy; `INSPECT=<rpt-host.exe>` để chấm bản cũ. `qualify.cs` thử quy tắc giữ schema |
 | `node test/mcp.mjs ..\Report` | Phiên stdio thật, thoát đường dẫn, lộ thông tin kết nối |
 | `node test/preview.mjs ..\Report 200 0/4` | Xem trước hàng loạt |
 | `node test/blank.mjs ..\Report 50` | Dòng trống trong text |

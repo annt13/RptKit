@@ -54,8 +54,13 @@ npm run typecheck    # kiểm tra kiểu, phải ra 0 lỗi
 
 ## Sửa nhiều file
 Nút **Sửa nhiều file** trên thanh công cụ: chọn thư mục (gồm thư mục con), mẫu tên và điều kiện (có chữ, dùng font, dùng field), rồi chọn thay đổi: tìm–thay chữ, đổi font/cỡ, tìm–thay trong công thức và điều kiện, đổi file schema, đặt thuộc tính theo tên đối tượng.
-- **Chạy thử** làm mọi bước trừ bước ghi và liệt kê từng file sẽ đổi gì.
-- **Áp dụng**: mỗi file được sao lưu trước; bản mới được mở lại để so rồi mới thay file cũ; file đã đổi sau khi chạy thử thì bỏ qua. **Khôi phục** cả lần sửa trả lại đúng từng byte.
+- **Chạy thử** làm mọi bước trừ bước ghi và liệt kê từng file sẽ đổi gì. Danh sách dài chia trang 300 file, lọc theo tên và trạng thái; đang chạy thì form bị khóa.
+- **Đổi font, cỡ** chỉ đổi đoạn chữ dùng font cũ (đậm, nghiêng và đoạn khác giữ nguyên); để trống font cũ thì đổi cỡ mọi đoạn, chạy thử báo đối tượng nào đang trộn cỡ.
+- **Tìm–thay trong công thức** sửa công thức, điều kiện lọc, điều kiện ẩn, màu theo điều kiện, điều kiện running total. Chỗ khác có chữ cần tìm (sắp xếp, nhóm, điều kiện định dạng khác, SQL…) được liệt kê, không sửa.
+- **Áp dụng**: mỗi file được sao lưu trước; bản mới được mở lại để so rồi mới thay file cũ; file đã đổi sau khi chạy thử thì bỏ qua. **Khôi phục** cả lần sửa trả lại đúng từng byte, sau bước xem lần đó đã đổi gì và bao nhiêu file sẽ khôi phục.
+- **Bản sao lưu** không tự xóa; danh sách lần sửa trước ghi dung lượng và cho xóa từng lần (có hỏi lại).
+- File bị coi là đang sửa dở trong một tab đã mất (Orca đóng đột ngột) có nút **Bỏ khóa**, kèm cảnh báo: nếu tab còn mở, lần lưu của nó ghi đè kết quả.
+- **Đổi file schema**: `include`/`import` chỉ được trỏ tới file cùng thư mục hoặc thư mục con.
 
 ## MCP cho AI sửa report
 ```

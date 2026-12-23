@@ -29,4 +29,4 @@ Skill evon:ui-ux đọc file này trước khi dựng. Sửa tay được; file 
 - Cột Thuộc tính khi chưa chọn gì: lời nhắc, mục gấp "Thiết lập trang" (tiêu đề ghi khổ và hướng), phím tắt. Cảnh báo đối tượng vượt chiều rộng in được nằm trên mục gấp. Chọn text/field: hàng "Xoay chữ" 0° / 90° / 270°
 - Tab Dữ liệu, theo thứ tự: Điều kiện lọc, Sắp xếp, Nhóm, Tổng cộng, Running total, Parameter, Nguồn dữ liệu, Subreport
 - Thanh công cụ khi xem trước: quay lại, chọn dữ liệu (giả / file XML / kết nối report), số dòng hoặc "Dữ liệu & tham số" (popover), làm mới, lưu PDF
-- Sửa nhiều file: hộp thoại phủ editor; chọn thư mục và điều kiện, các thay đổi, Chạy thử, bảng kết quả, Áp dụng, các lần sửa trước để khôi phục
+- Sửa nhiều file: hộp thoại phủ editor; chọn thư mục và điều kiện, các thay đổi, Chạy thử, bảng kết quả, Áp dụng, các lần sửa trước (đã đổi gì, dung lượng, khôi phục sau bước xem trước, xóa bản sao lưu có hỏi lại); form khóa khi đang chạy; danh sách dài có lọc và chia trang; file bị khóa có Bỏ khóa kèm cảnh báo
