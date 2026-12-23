@@ -1,4 +1,5 @@
-// Prints a report with made-up data: no database, so no real records are read or shown.
+// Prints a report, by default with made-up data: then no database is used and no real records are read or shown.
+// Real data (a DataSet file or the report's connection) is printed by Source.cs, with filters and formulas as they are.
 // Runs in its own process, on a saved copy, so nothing here can touch the report being edited.
 using System;
 using System.Collections.Generic;
@@ -17,8 +18,17 @@ using Dict = System.Collections.Generic.Dictionary<string, object>;
 class Preview {
   readonly PdfDocument pdf;
   readonly List<string> replaced = new List<string>();
+  readonly byte[] printed;
+  readonly Dict extra = new Dict(); // what a real-data preview has to say about it
 
-  public Preview(string path, string pdfPath, int rows) {
+  public Preview(Dict request) {
+    var path = (string)request["path"];
+    if (request.ContainsKey("source")) {
+      printed = Doc.PrintReal(path, request, extra);
+      pdf = Open(printed);
+      return;
+    }
+    var rows = (int)request["rows"];
     var report = new ReportDocument();
     try {
       report.Load(path);
@@ -37,14 +47,20 @@ class Preview {
       byte[] bytes = null;
       for (var attempt = 0; bytes == null; attempt++)
         try { bytes = Export(report); } catch (Exception e) { if (attempt >= 40 || !ReplaceNamed(all, e)) throw; }
-      File.WriteAllBytes(pdfPath, bytes);
+      printed = bytes;
       pdf = Open(bytes);
     } finally {
       try { report.Close(); report.Dispose(); } catch { }
     }
   }
 
-  public Dict Info() { return new Dict { { "pages", (int)pdf.PageCount }, { "replaced", replaced } }; }
+  public Dict Info() {
+    var info = new Dict { { "pages", (int)pdf.PageCount }, { "replaced", replaced } };
+    foreach (var p in extra) info[p.Key] = p.Value;
+    return info;
+  }
+  /** Written only when the person saves it, so real data does not sit on disk. */
+  public void Pdf(string path) { File.WriteAllBytes(path, printed); }
 
   static byte[] Export(ReportDocument report) {
     using (var s = report.ExportToStream(ExportFormatType.PortableDocFormat))
@@ -64,7 +80,7 @@ class Preview {
     }
   }
 
-  static Type TypeOf(FieldValueType v) {
+  internal static Type TypeOf(FieldValueType v) {
     switch (v) {
       case FieldValueType.StringField: case FieldValueType.TransientMemoField: case FieldValueType.PersistentMemoField: return typeof(string);
       case FieldValueType.BooleanField: return typeof(bool);

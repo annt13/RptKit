@@ -1,13 +1,15 @@
 import * as React from 'react'
 import { useRef } from 'react'
 import {
-  ArrowLeft, ClipboardPaste, Copy, Eye, FileDown, History, ImagePlus, Keyboard, Minus, Moon, MoveHorizontal, PanelLeft, PanelRight, Redo2, RefreshCw,
+  ArrowLeft, ClipboardPaste, Copy, Eye, FileDown, Files, History, ImagePlus, Keyboard, Minus, Moon, MoveHorizontal, PanelLeft, PanelRight, Redo2, RefreshCw,
   Search, Square, Sun, Type, Undo2
 } from 'lucide-react'
 import { Popover } from 'radix-ui'
 import * as core from '@/core'
+import { openBatch } from '@/lib/batch'
 import { selected, state, type PanelId } from '@/core'
 import { cn } from '@/lib/utils'
+import { RealData } from '@/components/RealData'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { NativeSelect } from '@/components/ui/native-select'
@@ -94,16 +96,32 @@ function KeysButton() {
 }
 
 function PreviewTools() {
-  const rows = state.preview!.rows
+  const { rows, source } = state.preview!
+  const real = state.ask ?? (source === 'fake' ? null : source)
+  const hasDb = state.model.data.tables.length > 0 && state.model.data.tables.every((t) => !t.xml)
   return (
     <>
       <Tool label="Quay lại sửa (Esc)" onClick={core.closePreview} text="Quay lại sửa" variant="outline"><ArrowLeft /></Tool>
       <Gap />
-      <NativeSelect title="Số dòng dữ liệu giả" aria-label="Số dòng dữ liệu giả" wrapperClassName="flex-none w-24" key={rows} defaultValue={String(rows)}
-        onChange={(e) => void core.openPreview(+e.target.value)}>
-        {[1, 5, 20, 50, 200].map((n) => <option key={n} value={String(n)}>{n} dòng</option>)}
+      <NativeSelect title="Dữ liệu xem trước" aria-label="Dữ liệu xem trước" wrapperClassName="flex-none w-32" value={real ?? 'fake'}
+        onChange={(e) => {
+          const v = e.target.value as core.DataSource
+          if (v !== 'fake') { state.ask = v; core.emit(); return }
+          state.ask = null
+          if (source !== 'fake') void core.openPreview(rows)
+          else core.emit()
+        }}>
+        <option value="fake">Dữ liệu giả</option>
+        <option value="xml">File XML (thật)</option>
+        {hasDb && <option value="db">Kết nối report (thật)</option>}
       </NativeSelect>
-      <Tool label="Tạo lại" onClick={() => core.openPreview(rows)} text={<span className="max-md:hidden">Làm mới</span>}><RefreshCw /></Tool>
+      {real ? <RealData source={real} /> : (
+        <NativeSelect title="Số dòng dữ liệu giả" aria-label="Số dòng dữ liệu giả" wrapperClassName="flex-none w-24" key={rows} defaultValue={String(rows)}
+          onChange={(e) => void core.openPreview(+e.target.value)}>
+          {[1, 5, 20, 50, 200].map((n) => <option key={n} value={String(n)}>{n} dòng</option>)}
+        </NativeSelect>
+      )}
+      <Tool label="Tạo lại" onClick={core.refreshPreview} text={<span className="max-md:hidden">Làm mới</span>}><RefreshCw /></Tool>
       <Tool label="Lưu bản xem trước" onClick={core.savePdf} disabled={!orca.files} text="Lưu PDF"><FileDown /></Tool>
       <span className="ml-auto" />
       <FitButton />
@@ -136,7 +154,7 @@ function EditTools() {
       <Tool label="Chèn hình hoặc logo (PNG, JPG, BMP)" onClick={() => picker.current?.click()} disabled={off || readOnly}><ImagePlus /></Tool>
       <input ref={picker} type="file" accept=".png,.jpg,.jpeg,.bmp,.tif,.tiff" hidden
         onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ''; if (f) void core.addPicture(f) }} />
-      <div className="relative ml-auto w-48 min-w-9 shrink">
+      <div className="relative ml-auto max-w-48 min-w-9 flex-1 basis-9">
         <Search className="pointer-events-none absolute top-1/2 left-2 size-3.5 -translate-y-1/2 text-muted-foreground" />
         <Input ref={(el) => { core.refs.find = el }} type="search" disabled={off} aria-label="Tìm text, field" title="Tìm text, field (Ctrl+F)" placeholder="Tìm (Ctrl+F)" className="pl-7"
           onInput={core.resetFind}
@@ -145,17 +163,19 @@ function EditTools() {
       <FitButton />
       <Tool label="Các bản trước khi sửa" onClick={() => core.setTab('backups')} disabled={off}
         variant={core.isOpen('detail') && state.tab === 'backups' ? 'secondary' : 'ghost'}><History /></Tool>
-      <Tool label="Xem bản in với dữ liệu giả" onClick={() => core.openPreview(5)} disabled={off} text={<span className="max-[480px]:hidden">Xem trước</span>} variant="default" className="mx-1 px-2.5"><Eye /></Tool>
+      <Tool label="Xem bản in với dữ liệu giả" onClick={() => core.openPreview(5)} disabled={off} text={<span className="max-[560px]:hidden">Xem trước</span>} variant="default" className="mx-1 px-2.5"><Eye /></Tool>
     </>
   )
 }
 
 export function Toolbar() {
   return (
-    <header id="bar" className="flex h-10 shrink-0 items-center gap-0.5 border-b px-1.5">
+    // One row where it fits; in a narrow tab the tools go on to a second row rather than past the edge.
+    <header id="bar" className="flex min-h-10 shrink-0 flex-wrap items-center gap-0.5 border-b px-1.5 py-1">
       <PanelToggle side="left" />
       <Gap />
       {state.preview ? <PreviewTools /> : <EditTools />}
+      {!state.preview && <Tool label="Sửa nhiều file" onClick={openBatch} text={<span className="max-xl:hidden">Sửa nhiều file</span>}><Files /></Tool>}
       {!state.preview && <KeysButton />}
       <ThemeButton />
       <PanelToggle side="right" />

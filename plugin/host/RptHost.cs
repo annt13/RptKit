@@ -64,13 +64,16 @@ static class Program {
   static readonly Dictionary<string, Preview> Previews = new Dictionary<string, Preview>();
   static object ShowPreview(string cmd, string key, Dict r) {
     if (cmd == "preview") {
-      Previews.Remove(key);
-      var made = new Preview((string)r["path"], (string)r["pdf"], (int)r["rows"]);
+      var made = new Preview(r); // a failure leaves the preview shown before as it was
       Previews[key] = made;
       return made.Info();
     }
+    // Real data is not kept once the preview closes.
+    if (cmd == "drop") { Previews.Remove(key); return true; }
+    if (cmd == "printInfo") return Doc.PrintInfo((string)r["path"]);
     Preview p;
     if (!Previews.TryGetValue(key, out p)) throw new GoneException();
+    if (cmd == "pdf") { p.Pdf((string)r["path"]); return true; }
     p.Page((int)r["index"], (int)r["width"], (string)r["path"]);
     return true;
   }
@@ -79,7 +82,7 @@ static class Program {
     var cmd = (string)r["cmd"];
     if (cmd == "ping") return typeof(ReportDocument).Assembly.GetName().Version.ToString();
     var key = (string)r["doc"];
-    if (cmd == "preview" || cmd == "page") return ShowPreview(cmd, key, r);
+    if (cmd == "preview" || cmd == "page" || cmd == "pdf" || cmd == "drop" || cmd == "printInfo") return ShowPreview(cmd, key, r);
     Doc doc;
     if (cmd == "open") {
       if (Docs.TryGetValue(key, out doc)) { Docs.Remove(key); doc.Close(); }
@@ -103,6 +106,7 @@ static class Program {
     switch (cmd) {
       case "edit": return doc.Edit((IList)r["ops"]);
       case "model": return doc.Model();
+      case "places": return doc.FieldPlaces();
       case "copy": return doc.Copy((IList)r["names"]);
       case "clipboard": return Doc.Clipboard();
       case "undo": return doc.Undo();
@@ -146,7 +150,7 @@ partial class Doc {
   Dictionary<string, ISCRReportObject> texts; // copies of text objects from when the current batch began
   public long Used;
 
-  public Doc(string path) { Load(path); }
+  public Doc(string path) { original = File.ReadAllBytes(path); Load(path); }
 
   void Load(string path) {
     var next = new ReportDocument();
@@ -156,6 +160,7 @@ partial class Doc {
     } catch { Free(next); throw; }
     var old = report;
     report = next;
+    unsettled.Clear(); // what was saved is already settled
     if (old != null) Free(old);
   }
 
@@ -169,7 +174,7 @@ partial class Doc {
   /// So a report that failed once is never saved again: the editor reads its last good copy back.
   public bool Failed;
   public void Save(string path) {
-    try { report.SaveAs(path); } catch { Failed = true; throw; }
+    try { Write(path); } catch { Failed = true; throw; }
   }
 
   // ---- reading ----
@@ -200,7 +205,7 @@ partial class Doc {
     if (scope != null) foreach (var o in AllObjects()) width = Math.Max(width, o.Left + o.Width);
     return new Dict {
       { "scope", scope }, { "data", DataInfo() },
-      { "width", width }, { "height", height },
+      { "width", width }, { "height", height }, { "page", PageInfo() },
       { "margins", new[] { m.leftMargin, m.topMargin, m.rightMargin, m.bottomMargin } },
       { "sections", sections }, { "objects", objects }, { "formulas", formulas }, { "fields", Fields() },
       { "canUndo", undo.Count > 0 }, { "canRedo", redo.Count > 0 }
@@ -295,6 +300,8 @@ partial class Doc {
       d["text"] = TextRuns.Read(text);
       if (text.Paragraphs.Count > 0) d["al"] = (int)text.Paragraphs[0].Alignment;
       PutFont(d, TextRuns.FirstFont(text));
+      var runs = TextRuns.Formats(text);
+      if (runs.Count > 1) d["runs"] = runs;
       return d;
     }
     var field = o as RasFieldObject;
@@ -449,22 +456,27 @@ partial class Doc {
   public Dict Edit(IList ops) {
     texts = null;
     var batch = new Batch { Scope = scope };
+    wanted = Places();
     var added = new List<string>();
     try {
       foreach (Dict op in ops) {
         var step = Plan(op, batch.Touched, added);
         step.Do();
         batch.Steps.Add(step);
+        Watch(batch.Touched);
       }
     } catch {
       // All or nothing: a half-applied batch would leave the editor and the report apart.
-      for (var i = batch.Steps.Count - 1; i >= 0; i--) batch.Steps[i].Undo();
+      for (var i = batch.Steps.Count - 1; i >= 0; i--) { batch.Steps[i].Undo(); Watch(batch.Touched); }
+      wanted = Places(); // undoing put the intended places back
       throw;
     }
+    Hold(wanted);
     undo.Push(batch);
     redo.Clear();
     var patch = Patch(batch.Touched);
     patch["added"] = added;
+    if (connected != null) { patch["connected"] = connected; connected = null; }
     return patch;
   }
 
@@ -473,7 +485,9 @@ partial class Doc {
     if (undo.Count == 0) return Patch(new Touched());
     var b = undo.Pop();
     Follow(b);
-    for (var i = b.Steps.Count - 1; i >= 0; i--) b.Steps[i].Undo();
+    wanted = Places();
+    for (var i = b.Steps.Count - 1; i >= 0; i--) { b.Steps[i].Undo(); Watch(b.Touched); }
+    Hold(wanted);
     redo.Push(b);
     return Patch(b.Touched);
   }
@@ -483,7 +497,9 @@ partial class Doc {
     if (redo.Count == 0) return Patch(new Touched());
     var b = redo.Pop();
     Follow(b);
-    foreach (var s in b.Steps) s.Do();
+    wanted = Places();
+    foreach (var s in b.Steps) { s.Do(); Watch(b.Touched); }
+    Hold(wanted);
     undo.Push(b);
     return Patch(b.Touched);
   }
@@ -539,8 +555,8 @@ partial class Doc {
           if (props.ContainsKey(key)) RequireCondition((string)props[key], key == "csup" ? "Điều kiện ẩn" : "Màu theo điều kiện", before as RasFieldObject);
         Apply(after, props);
         return new Step {
-          Do = () => defs.ReportObjectController.Modify(Find(name), after.Clone(true)),
-          Undo = () => defs.ReportObjectController.Modify(Find(name), before.Clone(true))
+          Do = () => { defs.ReportObjectController.Modify(Find(name), after.Clone(true)); Expect(after); },
+          Undo = () => { defs.ReportObjectController.Modify(Find(name), before.Clone(true)); Expect(before); }
         };
       }
       case "delete": {
@@ -567,7 +583,7 @@ partial class Doc {
         List<ISCRReportObject> headings = null;
         return new Step {
           Do = () => headings = Remove(name, touched),
-          Undo = () => { AddTo(copy, section); foreach (var x in headings) AddTo(x, x.SectionName); }
+          Undo = () => { AddTo(copy, section); Expect(copy); foreach (var x in headings) { AddTo(x, x.SectionName); Expect(x); } }
         };
       }
       case "move": { // to another section, under the same name
@@ -581,8 +597,8 @@ partial class Doc {
         FindSection(to);
         RefuseFixed(before);
         return new Step {
-          Do = () => Swap(name, after, to, from, before, touched),
-          Undo = () => Swap(name, before, from, to, after, touched)
+          Do = () => { Swap(name, after, to, from, before, touched); Expect(after); },
+          Undo = () => { Swap(name, before, from, to, after, touched); Expect(before); }
         };
       }
       case "add": return PlanAdd(op, touched, added);
@@ -634,6 +650,9 @@ partial class Doc {
         var text = (string)op["text"];
         var error = Check(name, text);
         if (error != null) throw new Exception(error);
+        var counted = RunningNaming("{@" + name + "}");
+        if (counted != null && UsesTotals(text, new HashSet<string>(StringComparer.OrdinalIgnoreCase)))
+          throw new Exception("Running total #" + counted + " đang dùng @" + name + " nên công thức này không được dùng tổng hay running total.");
         touched.Formulas.Add(name);
         var was = FindFormula(name).Text ?? "";
         return new Step {
@@ -769,7 +788,8 @@ partial class Doc {
       } else {
         var source = data.FindFieldByFormulaForm(ds);
         if (source == null) throw new Exception("Field not found: " + ds);
-        o = new FieldObjectClass {
+        if (source.FormulaForm.StartsWith("{#")) o = RunningText(source, font);
+        else o = new FieldObjectClass {
           Kind = CrReportObjectKindEnum.crReportObjectKindField, DataSource = source.FormulaForm,
           FieldValueType = source.Type == CrFieldValueTypeEnum.crFieldValueTypeUnknownField ? CrFieldValueTypeEnum.crFieldValueTypeStringField : source.Type,
           FontColor = font
@@ -780,7 +800,7 @@ partial class Doc {
     if (op.ContainsKey("copy") || op.ContainsKey("clip")) RefuseFixed(o);
     else if (BrokenFormula(o) != null) throw new Exception(WhyFixed(o));
     var i = 1;
-    var prefix = op.ContainsKey("shape") ? ((string)op["shape"] == "box" ? "Box" : "Line") : ds == null ? "Text" : "Field";
+    var prefix = op.ContainsKey("shape") ? ((string)op["shape"] == "box" ? "Box" : "Line") : o is RasTextObject ? "Text" : "Field";
     if (op.ContainsKey("copy") || op.ContainsKey("clip")) prefix = o.Name.TrimEnd('0', '1', '2', '3', '4', '5', '6', '7', '8', '9');
     while (defs.ReportDefinition.FindObjectByName(prefix + i) != null) i++;
     var name = prefix + i;
@@ -792,9 +812,24 @@ partial class Doc {
     o.Left = x; o.Top = y;
     touched.Objects.Add(name);
     added.Add(name);
-    return new Step {
+    // A flat section gives a new object no height, and the report then fails to print. Lines print fine.
+    var room = FindSection(section).Height;
+    var flat = drawing == null && room == 0;
+    if (drawing == null && o.Height == 0) o.Height = flat ? 255 : Math.Min(255, room);
+    var step = ShowsRunning(o) ? PlaceRunning(o, section, name) : new Step {
       Do = () => AddTo(o, section),
-      Undo = () => defs.ReportObjectController.Remove(Find(name))
+      // Crystal may tie an existing heading to the new name: it must not leave with the object.
+      Undo = () => { foreach (var h in Remove(name, touched)) if (h.Name != name) AddTo(h, h.SectionName); }
+    };
+    return flat ? Opened(step, section, o.Top + o.Height, touched) : step;
+  }
+  /** Gives a flat section room around a step, and takes it back on undo. */
+  Step Opened(Step step, string section, int height, Touched touched) {
+    touched.Sections.Add(section);
+    Action<int> size = h => defs.ReportSectionController.SetProperty(FindSection(section), CrReportSectionPropertyEnum.crReportSectionPropertyHeight, h);
+    return new Step {
+      Do = () => { size(height); try { step.Do(); } catch { size(0); throw; } },
+      Undo = () => { step.Undo(); size(0); }
     };
   }
 
@@ -950,8 +985,12 @@ partial class Doc {
     var name = (string)op["name"];
     var f = FindFormula(name);
     if (f == null) throw new Exception("Formula not found: " + name);
+    var total = RunningNaming("{@" + name + "}");
+    if (total != null) throw new Exception("Running total #" + total + " đang dùng @" + name + ".");
     // Crystal would quietly delete every field that shows it.
-    if (f.UseCount > 0) throw new Exception("Công thức @" + name + " đang được dùng trên report. Hãy xóa các field dùng nó trước.");
+    // UseCount is only counted when a report opens: a field placed since then is found on the page.
+    if (f.UseCount > 0 || AllObjects().Select(ObjectInfo).Any(o => new[] { "ds", "text" }.Any(k => o.ContainsKey(k) && Names((string)o[k], "{@" + name + "}"))))
+      throw new Exception("Công thức @" + name + " đang được dùng trên report. Hãy xóa các field dùng nó trước.");
     var form = "{@" + name + "}";
     // Crystal lists a formula that does not compile twice, and removing it is not reliable.
     if (Broken().Contains(f.FormulaForm)) throw new Exception("Công thức @" + name + " đang lỗi nên Crystal không xóa được an toàn. Hãy sửa cho đúng (hoặc để trống) rồi xóa.");
@@ -967,11 +1006,11 @@ partial class Doc {
     snapshots.Add(trial);
     return new Step {
       Do = () => {
-        report.SaveAs(snapshot);
+        Write(snapshot);
         RemoveFormula(name);
         try {
           if (FindFormula(name) != null) throw new Exception();
-          report.SaveAs(trial);
+          Write(trial);
           if (FindFormula(name) != null) throw new Exception();
         }
         catch {
@@ -1001,6 +1040,13 @@ partial class Doc {
         case "thick": drawing.LineThickness = Convert.ToInt32(v); break;
         case "style": drawing.LineStyle = (CrLineStyleEnum)Convert.ToInt32(v); break;
         case "sup": o.Format.EnableSuppress = (bool)v; break;
+        case "rot": {
+          if (text == null && field == null) throw new Exception("Chỉ text và field mới xoay được.");
+          var angle = Convert.ToInt32(v); // Crystal's own numbers: 0, 1 = 90 degrees, 2 = 270 degrees
+          if (angle < 0 || angle > 2) throw new Exception("Chỉ xoay được 0°, 90° hoặc 270°.");
+          o.Format.TextRotationAngle = (CrTextRotationAngleEnum)angle;
+          break;
+        }
         case "grow": o.Format.EnableCanGrow = (bool)v; break;
         case "bg": o.Border.BackgroundColor = Color((string)v); break;
         case "bc": o.Border.BorderColor = Color((string)v) == 0xFFFFFFFF ? 0 : Color((string)v); break;
@@ -1036,6 +1082,16 @@ partial class Doc {
         case "font": case "size": case "b": case "i": case "u":
           foreach (var f in Fonts(text, field)) SetFont(f.Font, p.Key, v);
           break;
+        case "runFont": { // a batch change: only the runs in the old font, and only its name and size
+          var w = (Dict)v;
+          var from = w.ContainsKey("from") ? ((string)w["from"]).Normalize() : "";
+          foreach (var f in Fonts(text, field)) {
+            if (f.Font == null || from != "" && !string.Equals((f.Font.Name ?? "").Normalize(), from, StringComparison.OrdinalIgnoreCase)) continue;
+            if (w.ContainsKey("name")) f.Font.Name = (string)w["name"];
+            if (w.ContainsKey("size")) f.Font.Size = Convert.ToDecimal(w["size"]);
+          }
+          break;
+        }
         default: throw new Exception("Unknown property: " + p.Key);
       }
     }
@@ -1084,6 +1140,20 @@ static class TextRuns {
     foreach (Paragraph p in o.Paragraphs) lines.Add(LineOf(p));
     return string.Join("\n", lines);
   }
+  /** The distinct formats of its runs, embedded fields included, as [font, size, bold, italic, underline]. */
+  public static List<object> Formats(ISCRTextObject o) {
+    var all = new List<object>();
+    var seen = new HashSet<string>();
+    foreach (Paragraph p in o.Paragraphs)
+      foreach (ISCRParagraphElement e in p.ParagraphElements) {
+        var c = e.FontColor ?? p.FontColor ?? o.FontColor;
+        if (c == null || c.Font == null) continue;
+        var f = c.Font;
+        if (seen.Add(string.Join("|", f.Name, f.Size, f.Bold, f.Italic, f.Underline)))
+          all.Add(new object[] { f.Name, f.Size, f.Bold, f.Italic, f.Underline });
+      }
+    return all;
+  }
   public static FontColor FirstFont(ISCRTextObject o) {
     foreach (Paragraph p in o.Paragraphs)
       foreach (ISCRParagraphElement e in p.ParagraphElements)
@@ -1105,10 +1175,14 @@ static class TextRuns {
       Paragraph p;
       if (i < head) p = old[i];
       else if (i >= lines.Length - tail) p = old[old.Count - (lines.Length - i)];
+      // Rewriting a line that did not change can leave it without elements (a blank line between two
+      // changed ones), and Crystal then crashes while saving.
+      else if (old.Count == lines.Length && before[i] == lines[i]) p = old[i];
       else {
         p = old[Math.Min(i, Math.Max(old.Count - tail - 1, 0))].Clone(true);
         WriteLine(p, lines[i], o.FontColor);
       }
+      if (p.ParagraphElements.Count == 0) WriteLine(p, "", o.FontColor); // a line kept as it was, see WriteLine
       o.Paragraphs.Add(p);
     }
   }
@@ -1154,6 +1228,14 @@ static class TextRuns {
         : (ISCRParagraphTextElement)a.Source.Clone(true);
       e.Text = sb.ToString();
       clones.Add(e);
+    }
+    // SDK bug: Crystal crashes while saving a paragraph that has no element, so a blank line keeps an empty one.
+    if (clones.Count == 0) {
+      var blank = style == null
+        ? new ParagraphTextElementClass { Kind = CrParagraphElementKindEnum.crParagraphElementKindText, FontColor = p.FontColor ?? fallback }
+        : (ISCRParagraphTextElement)style.Source.Clone(true);
+      blank.Text = "";
+      clones.Add(blank);
     }
     p.ParagraphElements.RemoveAll();
     foreach (var e in clones) p.ParagraphElements.Add(e);

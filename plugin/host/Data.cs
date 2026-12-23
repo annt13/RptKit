@@ -68,6 +68,7 @@ partial class Doc {
     foreach (ISCRTable t in db.Database.Tables)
       foreach (ISCRField f in t.DataFields) list.Add(new Dict { { "ds", f.FormulaForm }, { "type", TypeName(f.Type) } });
     foreach (var p in Parameters()) list.Add(new Dict { { "ds", p.FormulaForm }, { "type", TypeName(p.Type) } });
+    foreach (var r in RunningTotals()) list.Add(new Dict { { "ds", r.FormulaForm }, { "type", TypeName(r.Type) } });
     return list;
   }
   /** The main report also lists the parameters of its subreports; those are left out. */
@@ -106,12 +107,12 @@ partial class Doc {
     foreach (ISCRTable t in db.Database.Tables) {
       var a = t.ConnectionInfo.Attributes;
       tables.Add(new Dict { { "name", t.Name }, { "alias", t.Alias }, { "fields", t.DataFields.Count }, { "kind", Text(a, "QE_DatabaseType") }, { "xml", IsXml(t) },
-        { "at", IsXml(t) ? SchemaPath(t) : string.Join(" · ", new[] { Text(a, "QE_ServerDescription"), Text(a, "QE_DatabaseName") }.Where(x => x != "")) } });
+        { "at", IsXml(t) ? SchemaPath(t) : HidePasswords(string.Join(" · ", new[] { Text(a, "QE_ServerDescription"), Text(a, "QE_DatabaseName") }.Where(x => x != ""))) }, { "conn", Connection(t) } });
     }
     return new Dict {
       { "filter", FilterText(def.RecordFilter) }, { "groupFilter", FilterText(def.GroupFilter) },
       { "groups", groups }, { "sorts", RecordSorts().Select(s => new Dict { { "ds", s.Key }, { "dir", s.Value } }).ToList() },
-      { "params", Parameters().Select(ParameterInfo).ToList() }, { "tables", tables },
+      { "params", Parameters().Select(ParameterInfo).ToList() }, { "tables", tables }, { "running", RunningList() },
       // Not GetSubreportNames: it also lists leftovers that are on no page, which Crystal drops when it saves.
       { "subs", AllObjects().OfType<ISCRSubreportObject>().Select(o => o.SubreportName).Distinct().ToList() }
     };
@@ -143,7 +144,7 @@ partial class Doc {
 
   /// Makes a change, saves it and reads it back before calling it done. The SDK often accepts a change
   /// and only fails, or quietly drops something, when saving. Undo returns to the copy saved before.
-  Step Structural(Touched touched, bool keepObjects, Action change) {
+  Step Structural(Touched touched, bool keepObjects, Action change, Action verify = null) {
     touched.Full = true;
     string snapshot = null;
     return new Step {
@@ -154,9 +155,13 @@ partial class Doc {
         try {
           var bad = BadFormulas();
           var before = AllObjects().Select(o => o.Name).ToList();
+          var places = Places();
           change();
-          report.SaveAs(trial);
+          Hold(places);
+          unsettled.Add(scope ?? "");
+          Write(trial);
           Load(trial);
+          if (verify != null) verify();
           var worse = BadFormulas().Except(bad).ToList();
           if (worse.Count > 0) throw new Exception("Công thức sẽ bị hỏng: " + Some(worse.Select(n => "@" + n)) + ". Hãy sửa công thức trước.");
           if (keepObjects) {
@@ -206,10 +211,7 @@ partial class Doc {
     foreach (ISCRSort s in def.Sorts) if (s.SortField != null) put(s.SortField.FormulaForm);
     foreach (Group g in def.Groups) put(g.ConditionField.FormulaForm);
     foreach (ISCRField f in def.SummaryFields) put(f.FormulaForm);
-    foreach (ISCRField f in def.RunningTotalFields) {
-      var r = f as ISCRRunningTotalField;
-      if (r != null && r.SummarizedField != null) put(r.SummarizedField.FormulaForm);
-    }
+    foreach (var s in RunningUsage()) put(s);
     return all.ToString();
   }
 
@@ -235,12 +237,16 @@ partial class Doc {
         // SDK bug: removing a subreport corrupts memory, and these sections go with the group.
         if (GroupSections(index).SelectMany(s => s.ReportObjects.Cast<ISCRReportObject>()).Any(o => o.Kind == CrReportObjectKindEnum.crReportObjectKindSubreport))
           throw new Exception("Vùng đầu/cuối của nhóm này có subreport, Crystal SDK sẽ bị lỗi khi xóa. Hãy chuyển subreport đi bằng Crystal Designer trước.");
+        RequireGroupFree(index);
         return Structural(touched, false, () => data.GroupController.Remove(data.DataDefinition.Groups[index]));
       }
       case "summary": return PlanSummary(op, touched, added);
       case "paramAdd": case "paramEdit": return PlanParameter(op, touched);
       case "paramDelete": return PlanParameterDelete(op, touched);
       case "schema": return PlanSchema(op, touched);
+      case "connect": return PlanConnect(op, touched);
+      case "runningAdd": case "runningEdit": case "runningDelete": return PlanRunning(op, touched);
+      case "page": return PlanPage(op, touched);
     }
     throw new Exception("Unknown edit: " + op["op"]);
   }
@@ -573,10 +579,44 @@ partial class Doc {
     return PathKeys.Where(ids.Contains).Select(k => Text(bag, k)).FirstOrDefault(v => v != "") ?? "";
   }
 
+  /**
+   * .NET follows a schema's include, import and redefine by itself, to any address, whatever resolver the
+   * reader has. So only files in the schema's own folder or below it may be named, and each is checked too.
+   */
+  static void RequireLocalSchema(string path) {
+    var safe = new XmlReaderSettings { DtdProcessing = DtdProcessing.Prohibit, XmlResolver = null };
+    var root = Path.GetDirectoryName(Path.GetFullPath(path)).TrimEnd('\\') + "\\";
+    var files = new List<string> { Path.GetFullPath(path) };
+    for (var i = 0; i < files.Count; i++) {
+      var here = Path.GetDirectoryName(files[i]);
+      // Opened as a stream, so that the name is never taken for a web address.
+      using (var stream = File.OpenRead(files[i]))
+      using (var r = XmlReader.Create(stream, safe))
+        while (r.Read()) {
+          if (r.NodeType != XmlNodeType.Element || !r.NamespaceURI.EndsWith("XMLSchema")) continue;
+          if (r.LocalName != "include" && r.LocalName != "import" && r.LocalName != "redefine") continue;
+          var to = (r.GetAttribute("schemaLocation") ?? "").Trim();
+          if (to == "") continue;
+          var refused = "File schema trỏ sang \"" + to + "\". Chỉ được trỏ tới file nằm cùng thư mục hoặc thư mục con của nó.";
+          // No web or drive address, and nothing escaped: what is checked must be what is opened.
+          if (to.IndexOfAny(new[] { ':', '%' }) >= 0 || to[0] == '/' || to[0] == '\\') throw new Exception(refused);
+          var next = Path.GetFullPath(Path.Combine(here, to.Replace('/', '\\')));
+          if (!next.StartsWith(root, StringComparison.OrdinalIgnoreCase)) throw new Exception(refused);
+          if (!File.Exists(next)) continue;
+          // A link inside the folder may lead anywhere.
+          for (var at = next; at.Length > root.Length; at = Path.GetDirectoryName(at))
+            if ((File.GetAttributes(at) & FileAttributes.ReparsePoint) != 0) throw new Exception(refused);
+          if (!files.Contains(next, StringComparer.OrdinalIgnoreCase)) files.Add(next);
+          if (files.Count > 50) throw new Exception("File schema trỏ tới quá nhiều file.");
+        }
+    }
+  }
+
   static DataSet ReadSchema(string path) {
     var set = new DataSet();
     var safe = new XmlReaderSettings { DtdProcessing = DtdProcessing.Prohibit, XmlResolver = null };
     try {
+      RequireLocalSchema(path);
       using (var r = XmlReader.Create(path, safe)) set.ReadXmlSchema(r);
       if (set.Tables.Count == 0) using (var r = XmlReader.Create(path, safe)) set.InferXmlSchema(r, null);
     } catch (Exception e) { throw new Exception("Không đọc được file schema: " + e.Message); }
@@ -584,37 +624,46 @@ partial class Doc {
     return set;
   }
 
-  /// Points every table at another XSD or XML file, which also brings in its new columns.
+  /// Points every table at another XSD or XML file, which also brings in its new columns. It is also the way
+  /// back from SQL/ODBC: then every column has to be in the file, and subreports can come along.
   Step PlanSchema(Dict op, Touched touched) {
     var path = ((string)op["path"] ?? "").Trim().Trim('"').Trim();
     var ext = path == "" ? "" : Path.GetExtension(path).ToLowerInvariant();
     if (ext != ".xsd" && ext != ".xml") throw new Exception("Hãy nhập đường dẫn đầy đủ tới file .xsd hoặc .xml.");
     if (!Path.IsPathRooted(path) || !File.Exists(path)) throw new Exception("Không tìm thấy file " + path);
-    var tables = db.Database.Tables.Cast<ISCRTable>().ToList();
-    if (tables.Count == 0) throw new Exception("Report không có bảng nào.");
-    if (tables.Any(t => !IsXml(t))) throw new Exception("Report có bảng không phải kiểu dataset (XML). Hãy đổi kết nối bằng Crystal Designer.");
+    var places = Places(op.ContainsKey("subs") && (bool)op["subs"]);
+    var back = places.Any(p => !IsXml(p.Table));
+    if (!back) places = Places(false); // a new schema for dataset tables stays within what is being edited
+    if (places.Count == 0) throw new Exception("Report không có bảng nào.");
     var schema = ReadSchema(path);
-    var names = new Dictionary<string, string>(); // alias -> table in the file
+    var names = new List<KeyValuePair<Place, string>>(); // table -> table in the file
     var usage = Usage();
-    foreach (var t in tables) {
-      var next = schema.Tables.Contains(t.Name) ? schema.Tables[t.Name] : tables.Count == 1 && schema.Tables.Count == 1 ? schema.Tables[0] : null;
-      if (next == null) throw new Exception("File schema không có bảng " + t.Name + ". File có: " + Some(schema.Tables.Cast<DataTable>().Select(x => x.TableName)) + ".");
-      var lost = t.DataFields.Cast<ISCRField>().Where(f => !next.Columns.Contains(f.Name) && Names(usage, f.FormulaForm)).Select(f => f.Name).ToList();
-      if (lost.Count > 0) throw new Exception("File schema thiếu cột đang dùng trên report: " + Some(lost) + ".");
-      names[t.Alias] = next.TableName;
+    foreach (var p in places) {
+      var t = p.Table;
+      var next = schema.Tables.Contains(t.Name) ? schema.Tables[t.Name] : places.Count == 1 && schema.Tables.Count == 1 ? schema.Tables[0] : null;
+      if (next == null) throw new Exception("File schema không có bảng " + Label(p) + ". File có: " + Some(schema.Tables.Cast<DataTable>().Select(x => x.TableName)) + ".");
+      var lost = t.DataFields.Cast<ISCRField>().Where(f => !next.Columns.Contains(f.Name) && (!IsXml(t) || Names(usage, f.FormulaForm))).Select(f => f.Name).ToList();
+      if (lost.Count > 0) throw new Exception((IsXml(t) ? "File schema thiếu cột đang dùng trên report: " : "File schema thiếu cột của bảng " + Label(p) + ": ") + Some(lost) + ".");
+      names.Add(new KeyValuePair<Place, string>(p, next.TableName));
     }
     var connection = "{" + Guid.NewGuid() + "}";
     return Structural(touched, true, () => {
-      foreach (var alias in names.Keys) {
-        var old = db.Database.Tables.Cast<ISCRTable>().First(t => t.Alias == alias);
+      foreach (var pair in names) {
+        var old = Live(pair.Key);
         var next = old.Clone(true);
         // A new bag: with the old one some reports fail with "incorrect log on parameters".
         var bag = new PropertyBagClass();
         bag.Add(PathKeys[0], path);
         bag.Add("Internal Connection ID", connection);
-        next.ConnectionInfo.Attributes["QE_LogonProperties"] = bag;
-        if (next.Name != names[alias]) { next.Name = names[alias]; next.QualifiedName = names[alias]; }
-        db.SetTableLocation(old, next);
+        if (IsXml(old)) next.ConnectionInfo.Attributes["QE_LogonProperties"] = bag;
+        else {
+          next.ConnectionInfo.Attributes = Attributes("crdb_adoplus.dll", "ADO.NET (XML)", bag, "", false);
+          next.ConnectionInfo.UserName = "";
+          next.ConnectionInfo.Password = "";
+          next.QualifiedName = next.Name; // a file has no database or schema
+        }
+        if (next.Name != pair.Value) { next.Name = pair.Value; next.QualifiedName = pair.Value; }
+        Controller(pair.Key.Sub).SetTableLocation(old, next);
       }
     });
   }

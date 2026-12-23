@@ -11,7 +11,7 @@ Skill evon:ui-ux đọc file này trước khi dựng. Sửa tay được; file 
 
 ## Giao diện
 - Bố cục: phương án C, hai cột bên. Trái: Field / Đối tượng / Công thức (232px). Phải: Thuộc tính / Dữ liệu (280px). Giữa là trang
-- Thanh công cụ (40px) có hoàn tác, chép/dán, thêm, tìm, xem, phím tắt và sáng/tối; định dạng và căn chỉnh đối tượng đang chọn nằm ở cột Thuộc tính. Tab dưới 768px ẩn chép/dán, vừa chiều rộng và phím tắt
+- Thanh công cụ (40px) có hoàn tác, chép/dán, thêm, tìm, xem, sửa nhiều file, phím tắt và sáng/tối; định dạng và căn chỉnh đối tượng đang chọn nằm ở cột Thuộc tính. Tab dưới 768px ẩn chép/dán, vừa chiều rộng và phím tắt. Vẫn không đủ chỗ thì thanh xuống dòng thứ hai, không để nút tràn ra ngoài; ô tìm co giãn trước
 - Thanh trạng thái (32px): việc vừa xảy ra bên trái; bám lưới, zoom, đổi chỗ cột bên phải
 - Màu: lấy từ biến `--orca-*`; bảng sáng/tối riêng ở `ui/src/index.css` khi người dùng tự chọn nền
 - Phong cách: phẳng, viền mảnh, không đổ bóng trừ lớp nổi. Chữ 12px, ô và nút cao 28px, dòng danh sách cách nhau 4px
@@ -26,3 +26,7 @@ Skill evon:ui-ux đọc file này trước khi dựng. Sửa tay được; file 
 
 ## Màn đã dựng
 - Màn sửa report: phương án C; có trạng thái đang mở, lỗi, chưa chọn gì, chọn nhiều, subreport, xem trước, tab hẹp
+- Cột Thuộc tính khi chưa chọn gì: lời nhắc, mục gấp "Thiết lập trang" (tiêu đề ghi khổ và hướng), phím tắt. Cảnh báo đối tượng vượt chiều rộng in được nằm trên mục gấp. Chọn text/field: hàng "Xoay chữ" 0° / 90° / 270°
+- Tab Dữ liệu, theo thứ tự: Điều kiện lọc, Sắp xếp, Nhóm, Tổng cộng, Running total, Parameter, Nguồn dữ liệu, Subreport
+- Thanh công cụ khi xem trước: quay lại, chọn dữ liệu (giả / file XML / kết nối report), số dòng hoặc "Dữ liệu & tham số" (popover), làm mới, lưu PDF
+- Sửa nhiều file: hộp thoại phủ editor; chọn thư mục và điều kiện, các thay đổi, Chạy thử, bảng kết quả, Áp dụng, các lần sửa trước (đã đổi gì, dung lượng, khôi phục sau bước xem trước, xóa bản sao lưu có hỏi lại); form khóa khi đang chạy; danh sách dài có lọc và chia trang; file bị khóa có Bỏ khóa kèm cảnh báo
