@@ -1,4 +1,4 @@
-import { ArrowLeftRight, Grid3x3, ZoomIn, ZoomOut } from 'lucide-react'
+import { ArrowLeftRight, Grid3x3, SquareDashed, ZoomIn, ZoomOut } from 'lucide-react'
 import * as core from '@/core'
 import { state, selected } from '@/core'
 import { Tool, Gap } from '@/components/Toolbar'
@@ -15,6 +15,13 @@ export function StatusBar() {
       <span className="ml-auto" />
       {!state.preview && (
         <>
+          <Tooltip>
+            <TooltipTrigger asChild>
+              <Toggle size="xs" aria-label="Khung đối tượng" pressed={state.frames} onPressedChange={core.toggleFrames}
+                className="data-[state=on]:bg-transparent data-[state=on]:text-foreground hover:data-[state=on]:bg-accent"><SquareDashed /><span className="max-md:hidden">Khung</span></Toggle>
+            </TooltipTrigger>
+            <TooltipContent>{state.frames ? 'Đang hiện khung đối tượng' : 'Đang ẩn khung, rê chuột vào đối tượng để thấy'}</TooltipContent>
+          </Tooltip>
           <Tooltip>
             <TooltipTrigger asChild>
               <Toggle size="xs" aria-label="Bám lưới (giữ Alt để tắt tạm)" pressed={state.snap} onPressedChange={core.toggleSnap}

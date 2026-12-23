@@ -15,6 +15,8 @@ export const state = {
   model: undefined as unknown as Model,
   zoom: 1,
   snap: true,
+  /** The dotted frame around every object. */
+  frames: true,
   tab: 'props' as Tab,
   list: 'fields' as ListTab,
   /** Why the report could not be opened. */
@@ -126,6 +128,19 @@ export const view = h('div', { id: 'view', tabIndex: 0 })
 const paper = h('div', { id: 'paper' })
 const pages = h('div', { id: 'pages' })
 view.append(paper)
+
+// ---- object frames: an aid for editing that can be put away to see the page ----
+const FRAMES_KEY = 'crystal-editor-frames'
+try { state.frames = localStorage.getItem(FRAMES_KEY) !== 'off' } catch { /* shown, as usual */ }
+const paintFrames = () => paper.classList.toggle('bare', !state.frames)
+paintFrames()
+export function toggleFrames() {
+  state.frames = !state.frames
+  // The frame may refuse storage; the choice then lasts until the tab closes.
+  try { localStorage.setItem(FRAMES_KEY, state.frames ? 'on' : 'off') } catch { /* kept in memory */ }
+  paintFrames()
+  emit()
+}
 
 // ---- Orca document ----
 export let report: Report
