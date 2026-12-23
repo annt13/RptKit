@@ -99,22 +99,22 @@ partial class Doc {
   /** Where every text should be once the running batch is done. */
   Dictionary<string, int[]> wanted;
 
-  static int[] Place(ISCRReportObject o) { return new[] { o.Left, o.Top, o.Width, o.Height }; }
+  static int[] Box(ISCRReportObject o) { return new[] { o.Left, o.Top, o.Width, o.Height }; }
 
   Dictionary<string, int[]> Places() {
     var all = new Dictionary<string, int[]>();
-    foreach (var o in AllObjects()) if (o is ISCRTextObject) all[o.Name] = Place(o);
+    foreach (var o in AllObjects()) if (o is ISCRTextObject) all[o.Name] = Box(o);
     return all;
   }
 
   /// A step that places a text itself says so here.
-  void Expect(ISCRReportObject o) { if (wanted != null && o is ISCRTextObject) wanted[o.Name] = Place(o); }
+  void Expect(ISCRReportObject o) { if (wanted != null && o is ISCRTextObject) wanted[o.Name] = Box(o); }
 
   void Hold(Dictionary<string, int[]> places) {
     var s = scope ?? "";
     foreach (var was in places) {
       var o = defs.ReportDefinition.FindObjectByName(was.Key);
-      if (o == null || Place(o).SequenceEqual(was.Value)) continue;
+      if (o == null || Box(o).SequenceEqual(was.Value)) continue;
       if (tried.Add(s)) TryOut(s, TextNames(defs));
       if (poisonous.Contains(s + "\n" + was.Key)) continue;
       var next = o.Clone(true);
