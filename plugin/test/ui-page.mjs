@@ -10,7 +10,7 @@ const { chromium } = deps('playwright-core')
 // The editor is the built bundle: run `npm run build` in ../ui first.
 const P = new URL('..', import.meta.url).pathname.replace(/^\/(\w:)/, '$1')
 const src = process.argv[2] // an A4 portrait report without a saved printer, with fields that reach near the right edge
-const sent = []; let limited = 0
+const sent = []; let limited = 0, asked = 0, answered = 0
 let bytes = readFileSync(src), edits = 0
 const handlers = new Map()
 const worker = await import('file:///' + P + 'src/worker.mjs')
@@ -28,8 +28,9 @@ const server = http.createServer(async (q, r) => {
     const now = Date.now(); while (sent[0] < now - 1e4) sent.shift()
     if (body.length > 65536) { console.log('TOO LARGE', name, body.length); return r.end(JSON.stringify({ throw: 'message too large' })) }
     if (sent.length >= 120) { limited++; return r.end(JSON.stringify({ throw: 'slow', code: 'rate_limited', retryAfterMs: sent[0] + 1e4 - now })) }
-    sent.push(now)
+    sent.push(now); asked++
     let out; try { out = { ok: await handlers.get(name)(input, { panel: { id: p } }) } } catch (e) { out = { throw: e.message } }
+    answered++
     const text = JSON.stringify(out); if (text.length > 1048576 || body.length > 1048576) console.log('TOO BIG', text.length, body.length)
     return r.end(text)
   }
@@ -60,7 +61,12 @@ const sheet = () => page.evaluate(() => parseFloat(document.querySelector('.sec'
 /** Where every object sits, to see that nothing was moved or resized. */
 const places = () => page.evaluate(() => [...document.querySelectorAll('.o')].map((e) => e.dataset.name + ':' + e.style.cssText.match(/(left|top|width|height):[^;]+/g)?.join()).sort().join('|'))
 const clear = async () => { await page.locator('#view').focus(); await page.keyboard.press('Escape'); await page.waitForTimeout(150) }
-const undo = async () => { await page.locator('#view').focus(); await page.keyboard.press('Control+z'); await slow() }
+/** Undo does not mark the editor busy, so wait for the worker's answer: a page change can take seconds. */
+const undo = async () => {
+  const before = asked; await page.locator('#view').focus(); await page.keyboard.press('Control+z')
+  for (const end = Date.now() + 30000; (asked === before || answered < asked) && Date.now() < end;) await page.waitForTimeout(50)
+  await slow()
+}
 const pick = async (select, label) => { await select.selectOption({ label }); await slow() }
 const type = async (box, v) => { await box.fill(v); await box.press('Enter'); await slow() }
 let g = await group()
