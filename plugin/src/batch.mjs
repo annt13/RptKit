@@ -1,7 +1,7 @@
 // The same changes over many report files: dry run, apply with backups, and restore of a whole batch.
 // Every file goes through Session, so it is either replaced by a verified copy or not touched.
 import { randomUUID } from 'node:crypto'
-import { mkdir, readFile, readdir, writeFile } from 'node:fs/promises'
+import { mkdir, readFile, readdir, rm, stat, writeFile } from 'node:fs/promises'
 import { join, relative } from 'node:path'
 import { createBackups, defaultBackupRoot, hashOf, renameRetry } from './backups.mjs'
 import { Session, createWorkspace, isReadOnly, replaceFile } from './session.mjs'
@@ -426,23 +426,27 @@ export function createBatch({ root = defaultBackupRoot(), hosts = 2, allow = asy
     try { return JSON.parse(await readFile(manifestPath(id), 'utf8')) } catch { throw new Error('Không tìm thấy lần sửa hàng loạt này.') }
   }
 
-  /** Puts back the originals of one batch, only where the file still holds what the batch wrote. */
-  async function restore(id, { signal, onRow = () => {}, onTotal = () => {} } = {}) {
+  /**
+   * Puts back the originals of one batch, only where the file still holds what the batch wrote.
+   * `dry`: only tells which files that would be.
+   */
+  async function restore(id, { dry, signal, onRow = () => {}, onTotal = () => {} } = {}) {
     const manifest = await read(id)
     onTotal(manifest.files.length)
     const rows = []
     for (const entry of manifest.files) {
       if (signal?.aborted) break
-      const row = { path: entry.path, file: entry.file, status: 'done', notes: [] }
+      const row = { path: entry.path, file: entry.file, status: dry ? 'change' : 'done', notes: [] }
       try {
         await allow(entry.path)
         const now = hashOf(await readFile(entry.path))
-        if (now === entry.before) row.notes.push('File đã đúng bản gốc.')
+        if (now === entry.before) { row.notes.push('File đã đúng bản gốc.'); if (dry) row.status = 'skip' }
         else if (now !== entry.after) { row.status = 'skip'; row.notes.push('File đã được sửa sau lần này nên không khôi phục đè lên.') }
         else if (await unsaved.holds(now)) { row.status = 'skip'; row.notes.push('Đang mở trong editor và có sửa chưa lưu.') }
         else {
           const original = await readFile(join(batches, id, entry.copy))
           if (hashOf(original) !== entry.before) throw new Error('Bản sao lưu bị hỏng.')
+          if (dry) { rows.push(row); onRow(row); continue }
           await replaceFile(entry.path, original, now)
           // Restored already; only the editor's history of it would be missing.
           await shared.keep(original).then((h) => shared.link(h, original)).catch(() => row.notes.push('Đã khôi phục, nhưng không ghi được lịch sử sao lưu.'))
@@ -454,7 +458,26 @@ export function createBatch({ root = defaultBackupRoot(), hosts = 2, allow = asy
       rows.push(row)
       onRow(row)
     }
-    return { id, total: manifest.files.length, rows, cancelled: !!signal?.aborted }
+    return { id, changes: manifest.changes, total: manifest.files.length, rows, cancelled: !!signal?.aborted }
+  }
+
+  /** Bytes the originals of one batch take. */
+  async function sizeOf(id) {
+    const names = await readdir(join(batches, id)).catch(() => [])
+    const sizes = await Promise.all(names.map((n) => stat(join(batches, id, n)).then((s) => s.size, () => 0)))
+    return sizes.reduce((a, b) => a + b, 0)
+  }
+  /** What all batch backups take. Nothing ever deletes them by itself. */
+  async function usage() {
+    const ids = await readdir(batches).catch(() => [])
+    let bytes = 0
+    for (const id of ids) bytes += await sizeOf(id)
+    return { count: ids.length, bytes }
+  }
+  /** Deletes the originals one batch kept: it cannot be restored afterwards. */
+  async function forget(id) {
+    await read(id) // only a batch of ours, by a valid id
+    await rm(join(batches, id), { recursive: true, force: true, maxRetries: 5, retryDelay: 200 })
   }
 
   /** Past batches, newest first. */
@@ -464,10 +487,10 @@ export function createBatch({ root = defaultBackupRoot(), hosts = 2, allow = asy
     for (const id of ids) {
       if (out.length >= limit) break
       const m = await read(id).catch(() => null)
-      if (m?.files.length) out.push({ id, at: m.at, folder: m.folder, files: m.files.length, paths: m.files.map((f) => f.path) })
+      if (m?.files.length) out.push({ id, at: m.at, folder: m.folder, changes: m.changes, files: m.files.length, bytes: await sizeOf(id), paths: m.files.map((f) => f.path) })
     }
     return out
   }
 
-  return { dryRun, apply, restore, history, read }
+  return { dryRun, apply, restore, history, read, usage, forget }
 }

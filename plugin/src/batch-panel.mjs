@@ -45,7 +45,11 @@ export function createBatchPanel(log) {
       onRow: (r) => mine.rows.push({ i: mine.rows.length, path: r.path, file: r.file, status: r.status, count: r.count ?? 0, changes: r.changes ?? [], notes: r.notes ?? [] })
     }
     mine.done = work(options)
-      .then((result) => { if (kind !== 'dry') mine.batchId = result.id; mine.cancelled = result.cancelled })
+      .then((result) => {
+        if (kind !== 'dry') mine.batchId = result.id
+        if (kind === 'check') mine.changes = result.changes
+        mine.cancelled = result.cancelled
+      })
       .catch((e) => { mine.error = e.message; log(`batch ${kind} failed: ${e.message}`) })
       .finally(() => (mine.running = false))
     return { job: mine.id }
@@ -72,7 +76,14 @@ export function createBatchPanel(log) {
       plan = null // a dry run is applied once: the files are different afterwards
       return answer
     },
+    // What a restore would do, shown before the person confirms it.
+    check: ({ batchId }) => start('check', (options) => batch.restore(batchId, { ...options, dry: true })),
     restore: ({ batchId }) => start('restore', (options) => batch.restore(batchId, options)),
+    forget: async ({ batchId }) => {
+      if (job?.running) throw new Error('Đang chạy một lần sửa. Hãy đợi xong rồi xóa bản sao lưu.')
+      await batch.forget(batchId)
+      return {}
+    },
     status: ({ job: id, after = 0 }) => {
       if (!job || job.id !== id) return { gone: true }
       const rows = []
@@ -82,11 +93,11 @@ export function createBatchPanel(log) {
         size += JSON.stringify(row).length
         rows.push(row)
       }
-      const { kind, running, total, error, batchId, cancelled } = job
-      return { kind, running, total, done: job.rows.length, rows, error, batchId, cancelled }
+      const { kind, running, total, error, batchId, cancelled, changes } = job
+      return { kind, running, total, done: job.rows.length, rows, error, batchId, cancelled, changes }
     },
     cancel: () => { job?.stop.abort(); return {} },
-    history: async () => ({ batches: (await batch.history(10)).map(({ paths, ...b }) => b) })
+    history: async () => ({ batches: (await batch.history(100)).map(({ paths, ...b }) => b), usage: await batch.usage() })
   }
 
   return {

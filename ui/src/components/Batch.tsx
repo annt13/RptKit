@@ -4,7 +4,7 @@ import { useState, useSyncExternalStore } from 'react'
 import { ChevronDown, ChevronRight, CornerLeftUp, Folder, FolderOpen, Plus, Trash2, X } from 'lucide-react'
 import { Dialog } from 'radix-ui'
 import * as b from '@/lib/batch'
-import { batch, redraw, stale, type BatchRow, type Change, type ChangeType, type Folders } from '@/lib/batch'
+import { batch, redraw, stale, type BatchRow, type Change, type ChangeType, type Folders, type Made, type Past } from '@/lib/batch'
 import { cn } from '@/lib/utils'
 import { Button } from '@/components/ui/button'
 import { Checkbox } from '@/components/ui/checkbox'
@@ -160,6 +160,47 @@ function Form() {
   )
 }
 
+const PROP_WORDS: Record<string, string> = { sup: 'ẩn', grow: 'tự giãn', b: 'chữ đậm', i: 'chữ nghiêng', u: 'gạch chân', al: 'căn lề', color: 'màu chữ' }
+/** A change of a past batch, in words. */
+function describe(c: Made) {
+  if (c.type === 'replaceText' || c.type === 'replaceFormula') return `Thay "${c.find}" bằng "${c.replace}" trong ${c.type === 'replaceText' ? 'chữ' : 'công thức và điều kiện'}`
+  if (c.type === 'font') return `Đổi ${c.from ? `font ${c.from}` : 'mọi font'}${c.name ? ` thành ${c.name}` : ''}${c.size ? `, cỡ ${c.size}` : ''}`
+  if (c.type === 'schema') return `Đổi file schema sang ${c.path}`
+  return `Đặt ${Object.entries(c.set ?? {}).map(([k, v]) => `${PROP_WORDS[k] ?? k} = ${typeof v === 'boolean' ? (v ? 'bật' : 'tắt') : JSON.stringify(v)}`).join(', ')} cho đối tượng tên "${c.match}"`
+}
+const size = (bytes: number) => (bytes < 1024 * 1024 ? `${Math.ceil(bytes / 1024)} KB` : bytes < 1024 ** 3 ? `${(bytes / 1024 / 1024).toFixed(1)} MB` : `${(bytes / 1024 ** 3).toFixed(1)} GB`)
+
+function PastBatches() {
+  const [drop, setDrop] = useState<string | null>(null)
+  if (!batch.past.length) return null
+  const what = (p: Past) => p.changes.map(describe).join('; ')
+  return (
+    <div className="border-t">
+      <h3 className="px-3 pt-2.5 font-semibold">Các lần sửa trước</h3>
+      <Note className="px-3 pb-1">Bản sao lưu đang chiếm {size(batch.usage.bytes)}. Không tự xóa; bạn có thể xóa từng lần.</Note>
+      {batch.past.map((p) => (
+        <div key={p.id} className="past flex flex-col border-b px-3 py-1">
+          <div className="flex min-h-7 flex-wrap items-center gap-x-2 gap-y-1">
+            <span className="shrink-0 tabular-nums">{new Date(p.at).toLocaleString('vi-VN')}</span>
+            <span className="min-w-24 flex-1 truncate text-muted-foreground" title={p.folder}>{p.folder}</span>
+            <span className="shrink-0 text-muted-foreground tabular-nums">{p.files} file · {size(p.bytes)}</span>
+            <Btn label="Khôi phục lần này" variant="outline" size="xs" onClick={() => b.checkRestore(p.id)}>Khôi phục…</Btn>
+            <Btn label="Xóa bản sao lưu của lần này" variant="ghost" size="icon-xs" onClick={() => setDrop(drop === p.id ? null : p.id)}><Trash2 /></Btn>
+          </div>
+          <div className="truncate text-muted-foreground" title={what(p)}>{what(p)}</div>
+          {drop === p.id && (
+            <div className="flex flex-wrap items-center gap-1.5 py-1">
+              <span className="text-warning">Xóa bản gốc của {p.files} file thì không khôi phục được lần này nữa.</span>
+              <Btn label="Đồng ý xóa bản sao lưu" variant="destructive" size="xs" onClick={() => { setDrop(null); void b.forget(p.id) }}>Xóa</Btn>
+              <Btn label="Không xóa" variant="outline" size="xs" onClick={() => setDrop(null)}>Thôi</Btn>
+            </div>
+          )}
+        </div>
+      ))}
+    </div>
+  )
+}
+
 function ResultRow({ row, pick }: { row: BatchRow; pick: boolean }) {
   const [open, setOpen] = useState(false)
   const [text, color] = STATUS[row.status]
@@ -193,7 +234,7 @@ function ResultRow({ row, pick }: { row: BatchRow; pick: boolean }) {
 }
 
 const SHOWN = 300
-const HEADINGS = { dry: ['Đang chạy thử', 'Kết quả chạy thử'], apply: ['Đang áp dụng', 'Đã áp dụng'], restore: ['Đang khôi phục', 'Đã khôi phục'] }
+const HEADINGS = { dry: ['Đang chạy thử', 'Kết quả chạy thử'], apply: ['Đang áp dụng', 'Đã áp dụng'], check: ['Đang kiểm tra', 'Sẽ khôi phục'], restore: ['Đang khôi phục', 'Đã khôi phục'] }
 
 function Results() {
   const run = batch.run
@@ -203,19 +244,7 @@ function Results() {
       <div className="results flex min-w-0 flex-1 flex-col overflow-auto max-md:flex-none max-md:overflow-visible">
         {batch.error && <Note className="border-b px-3 py-2 whitespace-pre-wrap text-destructive">{batch.error}</Note>}
         <Note className="px-3 py-3">Chọn thư mục và thay đổi ở bên trái, rồi bấm Chạy thử. Kết quả từng file hiện ở đây.</Note>
-        {batch.past.length > 0 && (
-          <div className="border-t">
-            <h3 className="px-3 pt-2.5 pb-1 font-semibold">Các lần sửa trước</h3>
-            {batch.past.map((p) => (
-              <div key={p.id} className="past flex min-h-8 items-center gap-2 border-b px-3">
-                <span className="shrink-0 tabular-nums">{new Date(p.at).toLocaleString('vi-VN')}</span>
-                <span className="min-w-0 flex-1 truncate text-muted-foreground" title={p.folder}>{p.folder}</span>
-                <span className="shrink-0 text-muted-foreground">{p.files} file</span>
-                <Btn label="Khôi phục lần này" variant="outline" size="xs" onClick={() => b.restore(p.id)}>Khôi phục</Btn>
-              </div>
-            ))}
-          </div>
-        )}
+        <PastBatches />
       </div>
     )
   }
@@ -230,7 +259,7 @@ function Results() {
       <div className="flex min-h-10 shrink-0 flex-wrap items-center gap-x-3 gap-y-1 border-b px-3 py-1.5" role="status">
         <b className="font-semibold">{HEADINGS[run.kind][run.running ? 0 : 1]}{run.cancelled ? ' (đã hủy giữa chừng)' : ''}</b>
         <span className="text-muted-foreground tabular-nums">{run.done}/{run.total} file</span>
-        {[...counts].map(([status, n]) => <span key={status} className={cn('tabular-nums', STATUS[status][1])}>{STATUS[status][0]}: {n}</span>)}
+        {[...counts].map(([status, n]) => <span key={status} className={cn('tabular-nums', STATUS[status][1])}>{run.kind === 'check' && status === 'change' ? 'Sẽ khôi phục' : STATUS[status][0]}: {n}</span>)}
         {run.running && <Btn label="Hủy" variant="destructive" size="xs" className="ml-auto" onClick={b.cancel} />}
       </div>
       {run.running && (
@@ -239,10 +268,17 @@ function Results() {
         </div>
       )}
       {(run.error || batch.error) && <Note className="shrink-0 border-b px-3 py-2 whitespace-pre-wrap text-destructive">{run.error || batch.error}</Note>}
+      {run.kind === 'check' && run.changes && (
+        <div className="max-h-24 shrink-0 overflow-auto border-b px-3 py-1.5">
+          <Note>Lần sửa này đã:</Note>
+          {run.changes.map((c, i) => <div key={i} className="break-words">{describe(c)}</div>)}
+          <Note>File được sửa thêm sau lần đó sẽ được giữ nguyên.</Note>
+        </div>
+      )}
       <div className="min-h-0 flex-1 overflow-auto">
         {listed.slice(0, SHOWN).map((r) => <ResultRow key={`${run.job}-${r.i}`} row={r} pick={ready} />)}
         {listed.length > SHOWN && <Note className="px-3 py-2">Còn {listed.length - SHOWN} file nữa không liệt kê ở đây; chúng vẫn nằm trong số đếm và được áp dụng.</Note>}
-        {!run.running && !listed.length && !run.error && <Note className="px-3 py-3">Không file nào cần sửa.</Note>}
+        {!run.running && !listed.length && !run.error && <Note className="px-3 py-3">{run.kind === 'check' ? 'Không còn file nào để khôi phục.' : 'Không file nào cần sửa.'}</Note>}
       </div>
       {!run.running && (
         <div className="flex min-h-11 shrink-0 flex-wrap items-center gap-1.5 border-t px-3 py-1.5">
@@ -256,7 +292,10 @@ function Results() {
           )}
           {/* Also after a run that failed: whatever it changed can be undone. */}
           {run.kind === 'apply' && run.batchId && (run.error || run.rows.some((r) => r.status === 'done')) && (
-            <Btn label="Khôi phục lần vừa sửa" variant="destructive" onClick={() => b.restore(run.batchId!)} />
+            <Btn label="Khôi phục lần vừa sửa" variant="destructive" onClick={() => b.checkRestore(run.batchId!)}>Khôi phục lần vừa sửa…</Btn>
+          )}
+          {run.kind === 'check' && run.batchId && (
+            <Btn label={`Đồng ý, khôi phục ${chosen} file`} variant="destructive" disabled={!chosen} onClick={() => b.restore(run.batchId!)} />
           )}
         </div>
       )}

@@ -5,9 +5,11 @@ import { report } from '@/core'
 export type ChangeType = 'replaceText' | 'font' | 'replaceFormula' | 'schema' | 'props'
 export type Change = { key: number; type: ChangeType; find: string; replace: string; matchCase: boolean; from: string; name: string; size: string; path: string; match: string; prop: string; value: string }
 export type BatchRow = { i: number; file: string; status: 'change' | 'nochange' | 'filtered' | 'error' | 'unopenable' | 'skip' | 'done'; count: number; changes: string[]; notes: string[] }
-export type Run = { job: number; kind: 'dry' | 'apply' | 'restore'; running: boolean; total: number; done: number; rows: BatchRow[]; error?: string; batchId?: string; cancelled?: boolean }
+export type Run = { job: number; kind: 'dry' | 'apply' | 'check' | 'restore'; running: boolean; total: number; done: number; rows: BatchRow[]; error?: string; batchId?: string; cancelled?: boolean; changes?: Made[] }
+/** A change as a past batch recorded it. */
+export type Made = { type: ChangeType; find?: string; replace?: string; from?: string; name?: string; size?: number; path?: string; match?: string; set?: Record<string, unknown> }
 export type Folders = { path: string; parent: string | null; folders: { name: string; path: string }[]; reports: number }
-export type Past = { id: string; at: number; folder: string; files: number }
+export type Past = { id: string; at: number; folder: string; files: number; bytes: number; changes: Made[] }
 
 const FOLDER_KEY = 'crystal-editor-batch-folder'
 const saved = () => { try { return localStorage.getItem(FOLDER_KEY) ?? '' } catch { return '' } }
@@ -23,6 +25,8 @@ export const batch = {
   /** Rows of the dry run the person unticked. */
   without: new Set<number>(),
   past: [] as Past[],
+  /** What all batch backups take on this machine. */
+  usage: { count: 0, bytes: 0 },
   error: ''
 }
 let version = 0
@@ -82,13 +86,13 @@ async function follow(job: number) {
     const s = await ask<Run & { gone?: boolean }>('status', { job, after: run.rows.length })
     if (s.gone) { run.running = false; run.error = 'Orca đã khởi động lại phần xử lý. Xem "Các lần sửa trước" để khôi phục nếu cần.'; break }
     run.rows.push(...s.rows)
-    Object.assign(run, { total: s.total, done: s.done, error: s.error, batchId: s.batchId, cancelled: s.cancelled, running: s.running || run.rows.length < s.done })
+    Object.assign(run, { total: s.total, done: s.done, error: s.error, batchId: s.batchId, changes: s.changes, cancelled: s.cancelled, running: s.running || run.rows.length < s.done })
     redraw()
     if (!run.running) break
     await new Promise((r) => setTimeout(r, 400))
   }
   redraw()
-  if (run.kind !== 'dry') await loadPast()
+  if (run.kind === 'apply' || run.kind === 'restore') await loadPast()
 }
 
 async function begin(kind: Run['kind'], args: object) {
@@ -111,13 +115,22 @@ export function dryRun() {
   const condition = Object.fromEntries(Object.entries(batch.condition).filter(([, v]) => v.trim()))
   return begin('dry', { folder: batch.folder.trim().replace(/^"|"$/g, ''), pattern: batch.pattern.trim(), recursive: batch.recursive, condition, changes: batch.changes.map(toChange) })
 }
-export const chosenRows = () => (batch.run?.kind === 'dry' ? batch.run.rows.filter((r) => r.status === 'change' && !batch.without.has(r.i)) : [])
+export const chosenRows = () => (batch.run?.kind === 'dry' || batch.run?.kind === 'check' ? batch.run.rows.filter((r) => r.status === 'change' && !batch.without.has(r.i)) : [])
 export const apply = () => begin('apply', { job: batch.run!.job, without: [...batch.without] })
+/** Restoring takes two steps: first what it would do, then the person confirms. */
+export const checkRestore = (batchId: string) => begin('check', { batchId })
 export const restore = (batchId: string) => begin('restore', { batchId })
+export async function forget(batchId: string) {
+  try { await ask('forget', { batchId }) } catch (e) { batch.error = (e as Error).message }
+  await loadPast()
+}
 export const cancel = () => ask('cancel').catch(() => {})
 export const browse = (path: string) => ask<Folders>('browse', { path })
 export async function loadPast() {
-  try { batch.past = (await ask<{ batches: Past[] }>('history')).batches } catch { batch.past = [] }
+  try {
+    const { batches, usage } = await ask<{ batches: Past[]; usage: typeof batch.usage }>('history')
+    Object.assign(batch, { past: batches, usage })
+  } catch { batch.past = [] }
   redraw()
 }
 export function openBatch() {
