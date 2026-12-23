@@ -138,7 +138,19 @@ ui-source <KT_Bangtonghopchungtu>        ui-files <thư mục Report> <ảnh.png
 Bản giả lập Orca trong các file này áp đúng giới hạn 64 KiB / 120 tin. Đừng nới: lần trước một lỗi chỉ lộ ra trong Orca thật vì giả lập quá dễ dãi. Nhóm thu gọn có `data-group="<tiêu đề>"`; ô đánh dấu là checkbox shadcn.
 
 ### Kết quả hiện tại
-@@RESULTS@@
+Chạy ngày 23/12/2026 trên nhánh gộp `annt13/rpt-integrate` (chưa có bản sửa tiêu đề cột của `annt13/rpt-page`):
+
+- `npm run typecheck`: 0 lỗi.
+- `corpus` 100/100; `batch3` 90/90; `batch4` 90/90.
+- `page` 100/100 (500 lần đổi trang, 5.271 đối tượng xoay); 1 report bị từ chối xoay vì tiêu đề cũ ("The report field type is not valid").
+- `running` 100/100; giá trị in ra: 53 report đúng cả 11 loại, 35 không in được trên dữ liệu biết trước (chưa kiểm), 12 không đủ field.
+- `source` 100 report, không có lỗi (in được từ XML 89, chuyển sang ODBC 98).
+- `preview` 197/200 (3 file lỗi do công thức, bằng mốc trước khi gộp).
+- `batch-files` 96 file, 2 nửa đều 36/36; `mcp` 97/97.
+- `blank` 50: 47 report đạt mọi trường hợp, 1 bị từ chối mọi thay đổi, 2 không có text thường. `flat` 40: 31 đạt, 7 không có section cao 0, 1 vốn không in được, 1 không mở được; lệnh đóng tới được host.
+- Giao diện: `ui-basic` 13/13, `ui-batch12` 16/16, `ui-batch3` 27/27, `ui-batch4` 28/28, `ui-running` 25/25, `ui-narrow` 40/40, `ui-panel` 34/34, `ui-theme` 14/14, `ui-page` 26/26, `ui-source` 31/31, `ui-files` 30/30.
+
+Chưa thử: Orca thật; đăng ký MCP trong Claude Code thật; SQL Server thật, đăng nhập Windows, ô database của DSN; máy không có máy in mặc định hoặc máy in mặc định khác; giá trị running total trong subreport.
 
 ### Chưa thử
 - Chưa thử trong Orca thật (chỉ giả lập trong Edge), chưa đăng ký MCP vào Claude Code thật.
