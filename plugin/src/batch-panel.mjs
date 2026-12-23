@@ -8,7 +8,8 @@ import { createBatch } from './batch.mjs'
 
 const ANSWER = 500_000 // characters of rows in one answer; Orca takes at most 1 MiB
 
-async function browse(path) {
+/** `files`: also name the schema files (.xsd, .xml) of the folder. */
+async function browse(path, files) {
   if (!path) {
     const drives = [...'CDEFGHIJKLMNOPQRSTUVWXYZ'].map((c) => `${c}:\\`).filter(existsSync)
     return { path: '', parent: null, folders: [{ name: 'Thư mục của tôi', path: homedir() }, ...drives.map((d) => ({ name: d, path: d }))], reports: 0 }
@@ -18,12 +19,14 @@ async function browse(path) {
   try { entries = await readdir(full, { withFileTypes: true }) } catch (e) {
     throw new Error(e.code === 'ENOENT' ? 'Không tìm thấy thư mục này.' : `Không đọc được thư mục: ${e.code ?? e.message}`)
   }
+  const byName = (a, b) => a.name.localeCompare(b.name, 'vi')
   const folders = entries.filter((e) => e.isDirectory() && !e.name.startsWith('.') && !e.name.startsWith('$')).map((e) => ({ name: e.name, path: resolve(full, e.name) }))
   return {
     path: full,
     parent: dirname(full) === full ? '' : dirname(full),
-    folders: folders.sort((a, b) => a.name.localeCompare(b.name, 'vi')).slice(0, 1000),
-    reports: entries.filter((e) => e.isFile() && /\.rpt$/i.test(e.name)).length
+    folders: folders.sort(byName).slice(0, 1000),
+    reports: entries.filter((e) => e.isFile() && /\.rpt$/i.test(e.name)).length,
+    ...(files && { files: entries.filter((e) => e.isFile() && /\.(xsd|xml)$/i.test(e.name)).map((e) => ({ name: e.name, path: resolve(full, e.name) })).sort(byName).slice(0, 1000) })
   }
 }
 
@@ -56,7 +59,7 @@ export function createBatchPanel(log) {
   }
 
   const actions = {
-    browse: ({ path }) => browse(path),
+    browse: ({ path, files }) => browse(path, files === true),
     dry: ({ folder, pattern, recursive, condition, changes }) => {
       if (!folder) throw new Error('Hãy chọn thư mục.')
       plan = null

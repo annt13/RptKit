@@ -8,7 +8,7 @@ export type BatchRow = { i: number; file: string; status: 'change' | 'nochange' 
 export type Run = { job: number; kind: 'dry' | 'apply' | 'check' | 'restore'; running: boolean; total: number; done: number; rows: BatchRow[]; error?: string; batchId?: string; cancelled?: boolean; changes?: Made[] }
 /** A change as a past batch recorded it. */
 export type Made = { type: ChangeType; find?: string; replace?: string; from?: string; name?: string; size?: number; path?: string; match?: string; set?: Record<string, unknown> }
-export type Folders = { path: string; parent: string | null; folders: { name: string; path: string }[]; reports: number }
+export type Folders = { path: string; parent: string | null; folders: { name: string; path: string }[]; reports: number; files?: { name: string; path: string }[] }
 export type Past = { id: string; at: number; folder: string; files: number; bytes: number; changes: Made[] }
 
 const FOLDER_KEY = 'crystal-editor-batch-folder'
@@ -160,7 +160,7 @@ export async function release(row: BatchRow) {
   } catch (e) { batch.error = (e as Error).message }
   redraw()
 }
-export const browse = (path: string) => ask<Folders>('browse', { path })
+export const browse = (path: string, files = false) => ask<Folders>('browse', { path, files })
 export async function loadPast() {
   try {
     const { batches, usage } = await ask<{ batches: Past[]; usage: typeof batch.usage }>('history')

@@ -13,6 +13,7 @@ import { Input } from '@/components/ui/input'
 import { Textarea } from '@/components/ui/textarea'
 import { NativeSelect } from '@/components/ui/native-select'
 import { cn } from '@/lib/utils'
+import { SchemaPicker } from '@/components/Browse'
 import { RunningTotals } from './Running'
 
 const DATES: [number, string][] = [[0, 'Từng ngày'], [1, 'Tuần'], [2, 'Hai tuần'], [3, 'Nửa tháng'], [4, 'Tháng'], [5, 'Quý'], [6, 'Nửa năm'], [7, 'Năm'], [8, 'Giây'], [9, 'Phút'], [10, 'Giờ'], [11, 'Sáng/chiều']]
@@ -360,10 +361,12 @@ function Source() {
     <>
       {[...groups].map(([key, list]) => <ConnectionCard key={key} tables={list} subs={state.model.scope === null && subs.length > 0} />)}
       <Note>{sql
-        ? 'Chuyển mọi bảng về dataset XML: file .xsd hoặc .xml phải có đủ các cột. Dán đường dẫn đầy đủ của file trên máy này:'
-        : 'Đổi file schema (.xsd, .xml) cho mọi bảng, cũng là cách nhận cột mới. Dán đường dẫn đầy đủ của file trên máy này:'}</Note>
+        ? 'Chuyển mọi bảng về dataset XML: file .xsd hoặc .xml phải có đủ các cột. Chọn file trên máy này hoặc dán đường dẫn đầy đủ:'
+        : 'Đổi file schema (.xsd, .xml) cho mọi bảng, cũng là cách nhận cột mới. Chọn file trên máy này hoặc dán đường dẫn đầy đủ:'}</Note>
       <Input ref={input} aria-label="File schema" defaultValue={drafts.get('schema') ?? ''} placeholder="D:\Schema\BaoCao.xsd" spellCheck={false} className="font-mono"
         onInput={(e) => { drafts.set('schema', e.currentTarget.value) }} onKeyDown={(e) => { if (e.key === 'Enter') void apply() }} />
+      <SchemaPicker disabled={state.readOnly} typed={() => input.current?.value ?? ''} current={tables.find((t) => t.xml)?.at}
+        onPick={(path) => { drafts.set('schema', path); if (input.current) { input.current.value = path; input.current.focus() } }} />
       <Btn label="Đổi schema cho mọi bảng" onClick={apply} disabled={state.readOnly}>Đổi schema</Btn>
     </>
   )

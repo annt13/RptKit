@@ -90,7 +90,7 @@ Hoặc trong `.mcp.json`: `{ "mcpServers": { "crystal-reports": { "command": "no
 - **Nhóm**: thêm, xóa, đổi field, đổi thứ tự lồng nhau, chiều sắp xếp; nhóm ngày theo tuần, tháng, quý, năm…
 - **Tổng cộng**: Sum, Count… ở cuối nhóm hoặc cuối báo cáo, đặt thẳng cột với field chi tiết.
 - **Parameter**: tạo, sửa lời nhắc, kiểu, danh sách chọn sẵn; xóa parameter không còn dùng.
-- **Nguồn dữ liệu**: xem bảng và kết nối; đổi file schema XSD/XML (cũng là cách nhận cột mới); chuyển sang hoặc đổi kết nối SQL/ODBC (DSN, chuỗi kết nối, OLE DB; đăng nhập Windows; cả nhóm hoặc một bảng). Plugin mở kết nối và so tên, kiểu cột trước khi đổi; thiếu thì từ chối kèm danh sách.
+- **Nguồn dữ liệu**: xem bảng và kết nối; đổi file schema XSD/XML bằng **Chọn file…** hoặc dán đường dẫn (cũng là cách nhận cột mới); chuyển sang hoặc đổi kết nối SQL/ODBC (DSN, chuỗi kết nối, OLE DB; đăng nhập Windows; cả nhóm hoặc một bảng). Plugin mở kết nối và so tên, kiểu cột trước khi đổi; thiếu thì từ chối kèm danh sách.
 - **Subreport**: mở từ danh sách, hoặc bấm đúp vào subreport trên trang; sửa như report thường.
 
 Đổi nhóm, tổng, parameter và schema mất khoảng một giây: host lưu thử rồi mở lại để chắc Crystal giữ được thay đổi, nếu không thì trả report về như cũ và báo lý do.
