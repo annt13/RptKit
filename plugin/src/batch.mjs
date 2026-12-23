@@ -91,16 +91,12 @@ const runsOf = (o) => o.runs ?? (o.font === undefined ? [] : [[o.font, o.size, o
 const format = ([name, size, b, i, u]) => `${name} ${size}${b ? ' đậm' : ''}${i ? ' nghiêng' : ''}${u ? ' gạch chân' : ''}`
 const formats = (runs) => runs.slice(0, 6).map(format).join('; ') + (runs.length > 6 ? `; … (${runs.length} định dạng)` : '')
 
-/** `models`: the report first, then its subreports. */
-function matches(models, { text, font, field }) {
+/** `models`: the report first, then its subreports. `places`: every place of them that can name a field. */
+function matches(models, places, { text, font, field }) {
   const objects = models.flatMap((m) => m.objects)
   if (text && !objects.some((o) => fold(o.text).includes(fold(text)))) return false
   if (font && !objects.some((o) => runsOf(o).some(([name]) => fold(name) === fold(font)))) return false
-  if (field) {
-    const f = fold(field)
-    const used = [...objects.flatMap((o) => [o.ds, o.text?.match(/\{[^}]*\}/g)?.join(' ')]), ...models.flatMap((m) => m.formulas.map((x) => x.text))]
-    if (!used.some((u) => u && fold(u).includes(f))) return false
-  }
+  if (field && !places.some((p) => fold(p.text).includes(fold(field)))) return false
   return true
 }
 
@@ -199,6 +195,16 @@ async function applyChange(session, change, scope, model, log) {
       if (o.ccolor) await each(o.ccolor, `Màu theo điều kiện ${where(o.name)}`, (ccolor) => ({ op: 'set', name: o.name, props: { ccolor } }))
     }
     for (const s of [...model.sections]) if (s.csup) await each(s.csup, `Điều kiện ẩn section ${where(s.name)}`, (csup) => ({ op: 'section', name: s.name, csup }))
+    for (const r of [...(model.data.running ?? [])]) {
+      for (const [key, what] of [['eval', 'điều kiện tính'], ['reset', 'điều kiện đặt lại']]) {
+        const c = r[key]
+        if (c?.formula) await each(c.formula, `Running total #${where(r.name)}, ${what}`, (formula) => ({ op: 'runningEdit', name: r.name, [key]: { t: c.t, formula } }))
+      }
+    }
+    // A match this cannot rewrite must still be told: the file is not "unchanged" for the person.
+    for (const p of await session.places(scope)) {
+      if (!p.edit && replaceAll(p.text, change.find, '', matchCase).count) log.note(`Còn "${short(change.find)}" ở ${scope ? `${scope} › ` : ''}${p.label}: không sửa hàng loạt được`)
+    }
   } else if (change.type === 'schema') {
     const tables = model.data.tables
     // The host would swap a database connection for the file; only the editor's Data tab may do that.
@@ -265,17 +271,20 @@ export async function changeReport(path, { host, workspace, backups, changes, co
     const scopes = ['', ...main.data.subs]
     const models = [main]
     for (const s of scopes.slice(1)) models.push(await session.model(s))
-    if (condition && Object.values(condition).some(Boolean) && !matches(models, condition)) return { ...row, status: 'filtered' }
+    const places = []
+    if (condition?.field) for (const s of scopes) places.push(...(await session.places(s)))
+    if (condition && Object.values(condition).some(Boolean) && !matches(models, places, condition)) return { ...row, status: 'filtered' }
     const log = {
-      refused: 0,
+      refused: 0, left: 0,
       change(line) { row.count++; if (row.changes.length < SHOWN) row.changes.push(line) },
+      note(line) { this.left++; if (row.notes.length < SHOWN) row.notes.push(line) },
       refuse(line) { this.refused++; if (row.notes.length < SHOWN) row.notes.push(`Bỏ qua ${line}`) }
     }
     const formulas = changes.some((c) => c.type === 'replaceFormula')
     const before = []
     if (formulas) for (const [i, s] of scopes.entries()) before.push(await broken(session, s, models[i]))
     for (const change of changes) for (const [i, s] of scopes.entries()) await applyChange(session, change, s, models[i], log)
-    if (!row.count) return { ...row, status: log.refused ? 'error' : 'nochange' }
+    if (!row.count) return { ...row, status: log.refused ? 'error' : log.left ? 'skip' : 'nochange' }
     if (formulas) {
       for (const [i, s] of scopes.entries()) {
         const worse = [...(await broken(session, s, await session.model(s)))].filter((n) => !before[i].has(n))

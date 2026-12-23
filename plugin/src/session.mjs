@@ -177,6 +177,7 @@ export class Session {
     return before
   }
   check(text, name = '__orca_check', scope = '') { return this.call('check', { name, text, scope: scope || null }) }
+  places(scope = '') { return this.call('places', { scope: scope || null }) }
   checkFilter(text, group, scope = '') { return this.call('checkFilter', { text, group, scope: scope || null }) }
 
   /** Saves what is in memory to a temporary file and returns its bytes, for previews and verification. */

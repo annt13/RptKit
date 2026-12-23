@@ -1,5 +1,5 @@
 // Regression tests for the findings of the review of the merged branch. Works on copies only.
-// node test/review.mjs <folder of reports> [section ...]   Sections: b1
+// node test/review.mjs <folder of reports> [section ...]   Sections: b1 s1 s2
 // INSPECT=<rpt-host.exe> reads reports back with that build, so that this file can also judge an older one.
 import { spawn } from 'node:child_process'
 import { copyFileSync, mkdirSync, mkdtempSync, rmSync } from 'node:fs'
@@ -58,7 +58,62 @@ const set = (runs) => JSON.stringify([...new Set(runs.map((r) => JSON.stringify(
 /** Objects whose formats are not the old ones passed through `expected`. */
 const wrong = (before, after, expected) => [...before].filter(([name, runs]) => set(runs.map(expected)) !== set(after.get(name) ?? [])).map(([name]) => name)
 
+/** Runs `work` on a report opened by the engine of this build, and saves what it leaves when asked to. */
+async function edit(path, work, save = false) {
+  const workspace = createWorkspace(), host = workspace.host()
+  const backups = { keep: async () => '', link: async () => {} }
+  try {
+    const session = await Session.open(path, { host, workspace, backups })
+    const out = await work(session, await session.model())
+    if (save) await session.save()
+    return out
+  } finally {
+    await host.stop()
+    workspace.remove()
+  }
+}
+
 const sections = {
+  /** S1: replacing in formulas reaches running total conditions, and tells what it cannot reach. */
+  async s1() {
+    const file = 'BangTTluong_nscl.rpt', dir = copies('running', file)
+    const plan = await batch('running').dryRun({ folder: dir, changes: [{ type: 'replaceFormula', find: '>0', replace: '>5' }] })
+    const row = plan.rows[0]
+    check('running total condition is changed', row.status === 'change' && row.changes.some((l) => /Running total #RTotal0/.test(l)), [row.status, row.changes, row.notes])
+    await batch('running').apply(plan)
+    const after = (await inspect(join(dir, file)))[0].data.running.find((r) => r.name === 'RTotal0')
+    check('and the file holds the new condition', after?.eval.formula?.includes('>5'), after)
+
+    // A name that only a sort or a group holds cannot be rewritten: the file must not read as unchanged.
+    const other = copies('sorted', 'Bangchamcong_.rpt'), path = join(other, 'Bangchamcong_.rpt')
+    const only = await edit(path, async (session, model) => {
+      const used = JSON.stringify([model.objects, model.formulas, model.sections, model.data.filter, model.data.groupFilter, model.data.sorts, model.data.groups, model.data.running])
+      const ds = model.fields.map((f) => f.ds).find((d) => d.startsWith('{') && !d.startsWith('{?') && !used.includes(d.slice(1, -1)))
+      await session.edit([{ op: 'sorts', list: [{ ds, dir: 0 }] }])
+      return ds
+    }, true)
+    const left = (await batch('sorted').dryRun({ folder: other, changes: [{ type: 'replaceFormula', find: only.slice(1, -1), replace: 'Khac.Field' }] })).rows[0]
+    check('a match it cannot change is listed, not reported as no change', left.status === 'skip' && left.notes.some((n) => /Sắp xếp/.test(n)), [only, left.status, left.notes])
+  },
+
+  /** S2: "uses field" looks where nothing on the page shows the field. */
+  async s2() {
+    const uses = async (name, make) => {
+      const dir = copies(name, 'Bangchamcong_.rpt'), path = join(dir, 'Bangchamcong_.rpt')
+      const ds = await edit(path, async (session, model) => {
+        const ds = model.fields.filter((f) => f.ds.startsWith('{')).map((f) => f.ds).find((d) => !JSON.stringify([model.objects, model.formulas, model.sections, model.data.filter, model.data.sorts, model.data.groups, model.data.running]).includes(d))
+        await make(session, model, ds)
+        return ds
+      }, true)
+      const plan = await batch(name).dryRun({ folder: dir, condition: { field: ds.slice(1, -1) }, changes: [{ type: 'props', match: '*', set: { sup: true } }] })
+      check(`"uses field" finds a field only in ${name}`, plan.rows[0].status === 'change', [ds, plan.rows[0].status, plan.rows[0].notes])
+    }
+    await uses('the record selection', (s, m, ds) => s.edit([{ op: 'filter', text: `${ds} = ${ds}` }]))
+    await uses('a sort', (s, m, ds) => s.edit([{ op: 'sorts', list: [{ ds, dir: 0 }] }]))
+    await uses('a section condition', (s, m, ds) => s.edit([{ op: 'section', name: m.sections[0].name, csup: `IsNull(${ds})` }]))
+    await uses('a running total', (s, m, ds) => s.edit([{ op: 'runningAdd', name: 'rvTest', ds, how: 9 }]))
+  },
+
   /** B1: a batch font or size change touches only the runs that match, and says so. */
   async b1() {
     const run = async (name, file, change, expected, listed) => {

@@ -93,7 +93,7 @@ function ChangeCard({ c }: { c: Change }) {
           <Text label="Tìm" value={c.find} set={set('find')} className={cn(c.type === 'replaceFormula' && 'font-mono')} />
           <Text label="Thay bằng" value={c.replace} set={set('replace')} className={cn(c.type === 'replaceFormula' && 'font-mono')} />
           <Tick text="Phân biệt chữ hoa, chữ thường" on={c.matchCase} set={set('matchCase')} />
-          <Note>{c.type === 'replaceText' ? 'Chỉ tìm trong chữ gõ sẵn của text; field nhúng trong text được giữ nguyên.' : 'Gồm công thức, điều kiện lọc và điều kiện định dạng. Công thức sai cú pháp sau khi thay thì không sửa.'}</Note>
+          <Note>{c.type === 'replaceText' ? 'Chỉ tìm trong chữ gõ sẵn của text; field nhúng trong text được giữ nguyên.' : 'Sửa công thức, điều kiện lọc, điều kiện ẩn, màu theo điều kiện và điều kiện running total. Chỗ khác có chữ cần tìm được liệt kê, không sửa. Công thức sai cú pháp sau khi thay thì không sửa.'}</Note>
         </>
       )}
       {c.type === 'font' && (

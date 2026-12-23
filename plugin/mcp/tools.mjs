@@ -25,7 +25,7 @@ const changeSchema = {
   description: 'Changes made in order to every matching file (main report and subreports). Types: ' +
     'replaceText {find, replace, matchCase=true} in text objects (embedded {fields} are kept); ' +
     'font {from?: current font name, name?: new font, size?: new size}; ' +
-    'replaceFormula {find, replace, matchCase=true} in formulas, selection formulas and conditional formulas (syntax-checked); ' +
+    'replaceFormula {find, replace, matchCase=true} in formulas, selection formulas, suppress and font colour conditions and running total conditions (syntax-checked); other places that hold the text are listed in notes; ' +
     'schema {path: .xsd/.xml inside a root}; props {match: object name with * and ?, set: {sup, grow, b, i, u, color, bg, bc, al, font, size, x, y, w, h, csup, fmt}}.',
   items: schema({
     type: { type: 'string', enum: ['replaceText', 'font', 'replaceFormula', 'schema', 'props'] },

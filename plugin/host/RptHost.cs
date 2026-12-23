@@ -106,6 +106,7 @@ static class Program {
     switch (cmd) {
       case "edit": return doc.Edit((IList)r["ops"]);
       case "model": return doc.Model();
+      case "places": return doc.FieldPlaces();
       case "copy": return doc.Copy((IList)r["names"]);
       case "clipboard": return Doc.Clipboard();
       case "undo": return doc.Undo();
