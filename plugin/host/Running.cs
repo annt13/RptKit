@@ -239,7 +239,7 @@ partial class Doc {
         var trial = TempReport();
         try {
           AddTo(o, section);
-          report.SaveAs(trial);
+          Write(trial);
           Find(name);
         } catch (Exception e) {
           Load(snapshot);

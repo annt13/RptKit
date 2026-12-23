@@ -45,6 +45,7 @@ npm run typecheck    # kiểm tra kiểu, phải ra 0 lỗi
 ## Trang và chữ
 - **Thiết lập trang** (cột Thuộc tính khi chưa chọn gì): khổ A4, A5, A3, Letter hoặc tùy chỉnh (2–120 cm mỗi chiều); dọc/ngang; bốn lề theo mm hoặc cm. Đối tượng vượt chiều rộng in được thì được cảnh báo, không bị dời hay thu nhỏ.
 - **Xoay chữ** 0°, 90°, 270° cho text, field và tiêu đề cột, chọn nhiều được.
+- **Tiêu đề cột đứng yên** khi sửa field (Crystal vốn tự kéo tiêu đề theo). Muốn tiêu đề đi theo field thì chọn cả hai rồi kéo.
 
 ## Xem trước
 - Mặc định in bằng **dữ liệu giả** (1–200 dòng), bỏ qua điều kiện lọc.
@@ -112,5 +113,8 @@ Hoặc trong `.mcp.json`: `{ "mcpServers": { "crystal-reports": { "command": "no
 - Chưa thử với SQL Server thật: OLE DB và ODBC mới thử qua Access. Khi chỉ đổi server, database hay đăng nhập, bảng giữ nguyên database và schema đã ghi trong report (database trùng tên cũ thì đổi theo); Access và Excel không có schema nên dùng tên bảng. Quy tắc này mới được thử riêng, chưa chạy trên SQL Server. Bảng là câu lệnh SQL hay stored procedure thì không đổi kết nối được. Chuỗi kết nối chứa UID/PWD bị từ chối vì được lưu trong report.
 - Thiết lập trang không đổi được trong subreport. Đổi khổ có sẵn hoặc hướng giấy làm Crystal bỏ máy in đã nhớ (hoàn tác lấy lại được). Khổ do driver máy in quy định có thể khác giữa các máy.
 - Một số tiêu đề cột cũ Crystal từ chối mọi thay đổi ("The report field type is not valid").
+- Lần lưu đầu sau khi sửa field chậm thêm khoảng 0,5 giây (một lần mỗi report), các lần sau thêm 30–100 ms: đó là phần giữ tiêu đề cột.
+- Khi lưu, Crystal có thể nới section cho vừa viền mới thêm, chỉ thấy sau khi mở lại. Field vừa thêm được Crystal điền định dạng mặc định lúc lưu.
+- Hoàn tác việc thêm đối tượng, chèn ảnh, chuyển section có thể để section cao hơn trước. Gặp ở một report (`rpt_ds_cls_bs_th.rpt`): hoàn tác xóa field rồi lưu, một section cao từ 332 lên 675 twip và đường kẻ trong đó dài ra.
 - Sửa nhiều file: khoảng 0,3–1 giây mỗi file; tìm–thay không khớp chữ mã TCVN3/VNI; công thức vốn đã lỗi không sửa được; MCP chưa chép/dán giữa report.
 - Sắp xếp dòng theo chính field nhóm không hiện trong danh sách và được giữ nguyên: nó không có tác dụng, mà SDK sửa nhầm sang nhóm.

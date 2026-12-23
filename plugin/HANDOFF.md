@@ -18,7 +18,7 @@ Kéo thả, đổi cỡ, căn chỉnh, đường gióng, copy/paste giữa các 
 
 ## Cách làm của từng phần
 
-- Host là một `partial class Doc` chia theo file: `RptHost.cs` (giao thức, đối tượng, section, công thức, `TextRuns`), `Data.cs` (tab Dữ liệu), `Running.cs`, `Page.cs`, `Source.cs`; `Preview.cs` in xem trước.
+- Host là một `partial class Doc` chia theo file: `RptHost.cs` (giao thức, đối tượng, section, công thức, `TextRuns`), `Data.cs` (tab Dữ liệu), `Running.cs`, `Page.cs`, `Source.cs`, `Headings.cs` (giữ tiêu đề cột); `Preview.cs` in xem trước.
 - **Subreport**: `Doc.Bind` trỏ `defs`/`data`/`db` vào report chính hoặc subreport (`scope`). Mọi yêu cầu sửa đều kèm `scope`. Mỗi `Batch` nhớ `Scope`; hoàn tác tự chuyển về đúng nơi.
 - **`Structural(touched, keepObjects, change, verify)`**: snapshot → sửa → lưu thử → **mở lại** → so công thức hỏng, đối tượng bị mất, chạy `verify` → sai thì trả về snapshot. Dùng cho nhóm, tổng, parameter, schema, kết nối, running total, thiết lập trang.
 - **Running total**: tạo/sửa qua `CheckedRunning` (so lại cài đặt sau khi mở lại, các running total khác không được đổi). Đặt lên trang có hai cách: ô chữ `{#tên}` (`PlaceRunning`), hoặc công thức `rt_tên` = `{#tên}` rồi đặt field của nó (giao diện ghép `formulaAdd` + `add` trong một lô, host không cần op riêng). Đã đo: đúng từng dòng và đúng lúc đặt lại theo nhóm, ở chi tiết và cuối nhóm.
@@ -74,7 +74,9 @@ Các lỗi này phát hiện được nhờ **lưu rồi mở lại**, không ph
 - **Field object gắn với running total không lưu được**: `Add`/`AddByName` chạy xong nhưng `SaveAs` ném "No error."; `ResultFieldController.Add` ném "Catastrophic failure".
 - **Gán công thức điều kiện của running total bằng `string` làm chết tiến trình** (AccessViolation trong `SaveAs`). Crystal lại *trả về* chuỗi khi đọc, nên phải bọc thành `ConditionFormulaClass` (`WrapConditions`).
 - Đổi mã khổ giấy hoặc hướng làm **mất máy in đã lưu** và không gắn lại được; đổi lề hoặc khổ tùy chỉnh thì giữ. Report có khổ riêng: đổi hướng không đổi kích thước, phải hoán hai cạnh. Lề bằng 0 mà đổi hướng thì Crystal tự thêm lề 1800. `SavedPaperName` không tự đổi.
-- **Sửa một field làm lần lưu sau đổi X/rộng của tiêu đề cột liên kết**, phiên đang mở vẫn đọc giá trị cũ. Mới chỉ được giữ lại (`Settle` trong `Page.cs`) cho thao tác xoay; bản sửa cho mọi thao tác đang làm ở nhánh `annt13/rpt-page`.
+- **Sửa một field làm tiêu đề cột bị đổi X/rộng**, theo hai cách: sau khi `Modify` (font, màu, viền…), lần lưu sau mới ghi giá trị sai trong khi phiên vẫn đọc giá trị cũ; còn đổi X/rộng của field thì Crystal dời tiêu đề ngay trong phiên, patch và undo không biết. Đã xử lý, xem "Giữ nguyên tiêu đề cột".
+- `ReportObjectController.Remove` một field vừa thêm hoặc nhân đôi có thể kéo theo một tiêu đề cột có sẵn. Undo giữ lại tiêu đề đó.
+- Một số ít text (gặp 1/398 report): `Modify` không đổi gì cũng làm cả report không lưu được. Vì vậy phải thử trước trên bản sao.
 - `ReportDocument.Refresh()` xóa giá trị parameter: gọi trước khi đặt parameter. Report lưu kèm dữ liệu phải refresh, nếu không in dữ liệu cũ. `RecordCount` của rowset đếm số nhóm khi có nhóm. Xuất CSV của Crystal hết bộ nhớ với vài report (chỉ test dùng CSV). Mật khẩu đặt qua `ConnectionInfo.Password` không được lưu vào file, user thì có.
 - Một số file sập hoặc không lưu được sau vài kiểu sửa dù mở–lưu nguyên bản thì được (`r39bv_NT_ngoaitk.rpt`: đổi font, thay trong công thức). Một số tiêu đề cột cũ từ chối mọi thay đổi ("The report field type is not valid").
 - **Gỡ một section** làm lần lưu sau mất tùy chọn in (sang trang, ẩn…) đã đổi ở **section khác**. Đã khắc phục trong `RemoveSection` (áp lại định dạng mọi section). Thêm/xóa nhóm có thể dính lỗi tương tự: kiểm tra.
@@ -109,6 +111,15 @@ Cách dò: chương trình C# nhỏ dùng reflection, build cùng tham chiếu n
 
 Giao thức thêm: `Model().page` = `{ paper, label, byPrinter, w, h, orient, printer }` (`null` trong subreport); op `page` `{ paper?, w?, h?, orient?, margins?: [trái, trên, phải, dưới] }`; `set` nhận `rot`; op `connect`, `runningAdd`, `runningEdit`, `runningDelete`; lệnh `preview` nhận `source` (`xml`/`db`), `previewInfo`, `previewClose`.
 
+## Giữ nguyên tiêu đề cột (`host/Headings.cs`)
+
+Sửa một field làm Crystal tự đổi X/rộng của tiêu đề cột (mất dữ liệu thầm lặng), kể cả text thường mà SDK không báo liên kết nào.
+
+- **Quy tắc cho mọi mã mới: lưu report đang mở phải gọi `Write(path)` (hoặc `Save`), không gọi `report.SaveAs`.** Hai `SaveAs` còn lại đều nằm trong `Headings.cs`: của chính `Write`, và lần lưu thử trên một `ReportDocument` riêng (`TryOut`).
+- Trước mỗi lần lưu (lưu, xem trước, bản lưu cho undo, lưu thử): nếu field/công thức đã bị đụng tới thì `Modify` lại mọi text trong report chính hoặc subreport đó, không đổi gì (khoảng 0,23 ms mỗi text).
+- Lần đầu trong mỗi report, thử trước trên bản sao; text nào làm hỏng việc lưu thì tìm bằng chia đôi và bỏ qua.
+- Sau mỗi lô sửa, undo, redo: text không phải đích của lô mà bị dời hoặc đổi cỡ được đặt lại chỗ cũ (`Hold`; vị trí cố ý đổi phải đánh dấu bằng `Expect`).
+
 ## Thử nghiệm
 
 Mọi test chạy trên bản copy trong thư mục tạm và chỉ in số đếm, tên file, thông báo lỗi. Chạy trong `plugin/`; chạy song song tối đa 5 tiến trình Crystal nặng.
@@ -123,6 +134,7 @@ Mọi test chạy trên bản copy trong thư mục tạm và chỉ in số đ�
 | `node test/source.mjs ..\Report 100 0/4` | Dữ liệu XML, ODBC/OLE DB qua Access (`data.mjs`, `access.ps1` tạo dữ liệu bịa) |
 | `node test/batch-files.mjs ..\Report 96 0/2` (và `1/2`) | Sửa nhiều file: chạy thử, áp dụng, khôi phục |
 | `node test/review.mjs ..\Report` (thêm tên mục để chạy riêng) | Hồi quy cho các lỗi review tìm thấy; `INSPECT=<rpt-host.exe>` để chấm bản cũ. `qualify.cs` thử quy tắc giữ schema |
+| `node test/headings.mjs <thư mục copy> 120 0/4` (đến `3/4`; `RESULTS=<thư mục>` để chạy tiếp khi bị ngắt) | Sửa field không làm đổi tiêu đề cột, so sau khi lưu và mở lại |
 | `node test/mcp.mjs ..\Report` | Phiên stdio thật, thoát đường dẫn, lộ thông tin kết nối |
 | `node test/preview.mjs ..\Report 200 0/4` | Xem trước hàng loạt |
 | `node test/blank.mjs ..\Report 50` | Dòng trống trong text |
