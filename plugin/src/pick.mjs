@@ -4,9 +4,14 @@ import { existsSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 
 // A hidden topmost window owns the dialog, or it would open behind Orca. The path travels as base64
-// because the console's code page would lose Vietnamese letters.
+// because the console's code page would lose Vietnamese letters. PowerShell is not DPI aware, so Windows
+// would stretch the dialog and blur it: -4 is "per monitor, version 2", set before the first window.
 const SCRIPT = `
 $ErrorActionPreference = 'Stop'
+try {
+  Add-Type -Namespace Rpt -Name Dpi -MemberDefinition '[DllImport("user32.dll")] public static extern bool SetProcessDpiAwarenessContext(IntPtr value);'
+  [void][Rpt.Dpi]::SetProcessDpiAwarenessContext([IntPtr](-4))
+} catch { } # an older Windows shows it blurred
 Add-Type -AssemblyName System.Windows.Forms
 [System.Windows.Forms.Application]::EnableVisualStyles()
 $owner = New-Object System.Windows.Forms.Form -Property @{ TopMost = $true; ShowInTaskbar = $false; Opacity = 0; FormBorderStyle = 'None'; StartPosition = 'CenterScreen'; Width = 1; Height = 1 }

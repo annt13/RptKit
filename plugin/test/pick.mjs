@@ -13,14 +13,14 @@ const check = (what, ok, why = '') => { if (!ok) failed++; console.log(ok ? 'ok 
 /** Finds the dialog; types `name` and opens it, or cancels. Prints whether it is above other windows. */
 const drive = (name) => execFileSync('powershell', ['-NoProfile', '-STA', '-Command', `
 Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes
-Add-Type -Namespace W -Name U -MemberDefinition '[DllImport("user32.dll")] public static extern int GetWindowLong(IntPtr h, int i); [DllImport("user32.dll")] public static extern IntPtr GetForegroundWindow(); [DllImport("user32.dll", CharSet=CharSet.Unicode)] public static extern IntPtr SendMessage(IntPtr h, int m, IntPtr w, string l); [DllImport("user32.dll")] public static extern bool PostMessage(IntPtr h, int m, IntPtr w, IntPtr l); [DllImport("user32.dll")] public static extern IntPtr GetDlgItem(IntPtr h, int i); [DllImport("user32.dll", CharSet=CharSet.Unicode)] public static extern IntPtr FindWindowEx(IntPtr p, IntPtr a, string c, string t);'
+Add-Type -Namespace W -Name U -MemberDefinition '[DllImport("user32.dll")] public static extern int GetWindowLong(IntPtr h, int i); [DllImport("user32.dll")] public static extern IntPtr GetWindowDpiAwarenessContext(IntPtr h); [DllImport("user32.dll")] public static extern int GetAwarenessFromDpiAwarenessContext(IntPtr c); [DllImport("user32.dll")] public static extern int GetDpiForWindow(IntPtr h); [DllImport("user32.dll")] public static extern IntPtr GetForegroundWindow(); [DllImport("user32.dll", CharSet=CharSet.Unicode)] public static extern IntPtr SendMessage(IntPtr h, int m, IntPtr w, string l); [DllImport("user32.dll")] public static extern bool PostMessage(IntPtr h, int m, IntPtr w, IntPtr l); [DllImport("user32.dll")] public static extern IntPtr GetDlgItem(IntPtr h, int i); [DllImport("user32.dll", CharSet=CharSet.Unicode)] public static extern IntPtr FindWindowEx(IntPtr p, IntPtr a, string c, string t);'
 $h = [IntPtr]::Zero
 for ($i = 0; $i -lt 60 -and $h -eq [IntPtr]::Zero; $i++) { Start-Sleep -Milliseconds 250; $h = [W.U]::FindWindowEx([IntPtr]::Zero, [IntPtr]::Zero, '#32770', $env:T_TITLE) }
 if ($h -eq [IntPtr]::Zero) { 'none'; exit }
 Start-Sleep -Milliseconds 1200
 $top = ([W.U]::GetWindowLong($h, -20) -band 8) -ne 0
 $listed = [Windows.Automation.AutomationElement]::FromHandle($h).FindFirst('Descendants', (New-Object Windows.Automation.PropertyCondition ([Windows.Automation.AutomationElement]::ControlTypeProperty, [Windows.Automation.ControlType]::ListItem)))
-"top=$top foreground=$([W.U]::GetForegroundWindow() -eq $h) listed=$($null -ne $listed)"
+"awareness=$([W.U]::GetAwarenessFromDpiAwarenessContext([W.U]::GetWindowDpiAwarenessContext($h))) dpi=$([W.U]::GetDpiForWindow($h)) top=$top foreground=$([W.U]::GetForegroundWindow() -eq $h) listed=$($null -ne $listed)"
 if ($env:T_NAME) {
   $combo = [W.U]::GetDlgItem($h, 0x47c)
   $edit = [W.U]::FindWindowEx([W.U]::FindWindowEx($combo, [IntPtr]::Zero, 'ComboBox', $null), [IntPtr]::Zero, 'Edit', $null)
@@ -35,6 +35,7 @@ try {
   check('a short wait says so', (await picker.wait(pick, 50)).waiting === true)
   let seen = drive('sơ đồ dược.xsd'); console.log('    ', seen)
   check('the dialog is above other windows', /top=True/.test(seen), seen)
+  check('Windows does not stretch it, which blurs', /awareness=2/.test(seen), seen)
   // Only the name is typed, so the path is right only if the dialog began in the folder asked for.
   let answer = await picker.wait(pick, 10_000)
   check('the full path comes back, letters intact', answer.path === file, JSON.stringify(answer))
