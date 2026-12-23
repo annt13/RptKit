@@ -8,6 +8,7 @@ import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { hashOf } from './backups.mjs'
 import { Host } from './host.mjs'
+import { t } from './lang.mjs'
 
 const TIMEOUT = 120_000
 
@@ -51,7 +52,7 @@ export function createWorkspace() {
 /** Crystal's messages name our temporary files and quote whole formulas; only the reason is worth reading. */
 export const tidy = (message) => String(message)
   .replace(/Error in File [^\r\n]*[\r\n]*/g, '')
-  .replace(/Error in formula [^\r\n]*:\s*\r?\n'[\s\S]*'\s*\r?\n/g, 'Lỗi công thức: ')
+  .replace(/Error in formula [^\r\n]*:\s*\r?\n'[\s\S]*'\s*\r?\n/g, t('Lỗi công thức: ', 'Formula error: '))
   .replace(/\s*Details: errorKind\S*/g, '')
   .replace(/[A-Za-z]:\\[^\r\n:]*orca-rpt[^\r\n:]*/g, 'report')
   .trim()
@@ -73,7 +74,7 @@ export function sourceNames(model) {
 
 export async function ask(host, cmd, args, timeoutMs = TIMEOUT) {
   const answer = await host.send(() => {}, cmd, args, timeoutMs)
-  if (answer.crashed || answer.gone) throw Object.assign(new Error(answer.crashed ? tidy(answer.error) : 'Report không còn mở trong Crystal.'), { lost: true })
+  if (answer.crashed || answer.gone) throw Object.assign(new Error(answer.crashed ? tidy(answer.error) : t('Report không còn mở trong Crystal.', 'The report is no longer open in Crystal.')), { lost: true })
   if (answer.error) throw new Error(tidy(answer.error))
   return answer.result
 }
@@ -91,13 +92,13 @@ export async function replaceFile(target, bytes, expected) {
       await file.close()
     }
     for (let attempt = 0; ; attempt++) {
-      if (hashOf(await readFile(target)) !== expected) throw new Error('File đã đổi trên đĩa sau khi mở, nên không ghi đè.')
+      if (hashOf(await readFile(target)) !== expected) throw new Error(t('File đã đổi trên đĩa sau khi mở, nên không ghi đè.', 'The file changed on disk after it was opened, so it was not overwritten.'))
       try {
         await rename(temp, target)
         return
       } catch (e) {
         // Virus scanners and indexers hold new files for a moment.
-        if (attempt >= 5 || !['EPERM', 'EBUSY', 'EACCES'].includes(e.code)) throw new Error(`Không ghi được file (chỉ đọc hoặc đang bị chương trình khác giữ): ${e.code ?? e.message}`)
+        if (attempt >= 5 || !['EPERM', 'EBUSY', 'EACCES'].includes(e.code)) throw new Error(t(`Không ghi được file (chỉ đọc hoặc đang bị chương trình khác giữ): ${e.code ?? e.message}`, `Could not write the file (it is read-only or held by another program): ${e.code ?? e.message}`))
         await new Promise((r) => setTimeout(r, 100 * (attempt + 1)))
       }
     }
@@ -113,10 +114,15 @@ export async function isReadOnly(path) {
 // ---- comparing what the report holds with what a saved copy of it holds ----
 
 const byName = (list) => new Map(list.map((x) => [x.name, x]))
+// The host words these in the language of each command, which may change between two reads: only
+// whether they are there is compared.
+const unworded = (key, value) => (key === 'locked' || key === 'fixed' ? !!value : value)
+const text = (value) => JSON.stringify(value, unworded)
+
 /** Every difference as "part:name:property" with both values. */
 function differences(live, saved) {
   const out = new Map()
-  const add = (key, a, b) => out.set(key, JSON.stringify([a ?? null, b ?? null]))
+  const add = (key, a, b) => out.set(key, text([a ?? null, b ?? null]))
   for (const part of ['objects', 'sections', 'formulas']) {
     const a = byName(live[part]), b = byName(saved[part])
     for (const name of new Set([...a.keys(), ...b.keys()])) {
@@ -125,12 +131,12 @@ function differences(live, saved) {
       for (const key of new Set([...Object.keys(x), ...Object.keys(y)])) {
         // Crystal counts the uses of a formula again when it opens a report.
         if (part === 'formulas' && key === 'used') continue
-        if (JSON.stringify(x[key]) !== JSON.stringify(y[key])) add(`${part}:${name}:${key}`, x[key], y[key])
+        if (text({ [key]: x[key] }) !== text({ [key]: y[key] })) add(`${part}:${name}:${key}`, x[key], y[key])
       }
     }
   }
   for (const key of ['fields', 'width', 'height', 'margins', 'page']) if (JSON.stringify(live[key]) !== JSON.stringify(saved[key])) add(key, live[key], saved[key])
-  for (const key of new Set([...Object.keys(live.data), ...Object.keys(saved.data)])) if (JSON.stringify(live.data[key]) !== JSON.stringify(saved.data[key])) add(`data:${key}`, live.data[key], saved.data[key])
+  for (const key of new Set([...Object.keys(live.data), ...Object.keys(saved.data)])) if (text({ [key]: live.data[key] }) !== text({ [key]: saved.data[key] })) add(`data:${key}`, live.data[key], saved.data[key])
   return out
 }
 /**
@@ -195,7 +201,7 @@ export class Session {
     } catch { /* the host has dropped the report: what is known has to do */ }
   }
   lose(why) {
-    return (this.dead = `${why} Các sửa chưa lưu của report này đã mất; file trên đĩa không đổi. Hãy đóng rồi mở lại.`)
+    return (this.dead = `${why} ${t('Các sửa chưa lưu của report này đã mất; file trên đĩa không đổi. Hãy đóng rồi mở lại.', 'Unsaved edits of this report are lost; the file on disk is unchanged. Close it and open it again.')}`)
   }
 
   async model(scope = '') { return this.note(await this.call('model', { scope: scope || null })) }
@@ -251,7 +257,7 @@ export class Session {
         return models
       } catch (e) {
         if (e.lost) throw new Error(this.lose(e.message))
-        throw new Error(`Bản đã lưu không mở lại được, nên không ghi đè: ${e.message}`)
+        throw new Error(t(`Bản đã lưu không mở lại được, nên không ghi đè: ${e.message}`, `The saved copy does not open again, so the file was not overwritten: ${e.message}`))
       } finally {
         await this.host.send(() => {}, 'close', { doc }, TIMEOUT)
       }
@@ -273,19 +279,22 @@ export class Session {
         await rm(path, { force: true }).catch(() => {})
       }
     }
-    if (lost.length) throw new Error(`Crystal không giữ được thay đổi khi lưu (${lost.slice(0, 5).map((d) => d.replace(/^\//, '')).join(', ')}${lost.length > 5 ? '…' : ''}), nên không ghi đè file.`)
+    if (lost.length) {
+      const what = `${lost.slice(0, 5).map((d) => d.replace(/^\//, '')).join(', ')}${lost.length > 5 ? '…' : ''}`
+      throw new Error(t(`Crystal không giữ được thay đổi khi lưu (${what}), nên không ghi đè file.`, `Crystal did not keep the changes when saving (${what}), so the file was not overwritten.`))
+    }
     return bytes
   }
 
   /** Backs up the original, then puts `bytes` in its place. */
   async commit(bytes) {
-    if (hashOf(await readFile(this.path)) !== this.hash) throw new Error('File đã đổi trên đĩa sau khi mở, nên không ghi đè. Hãy đóng rồi mở lại.')
-    if (await isReadOnly(this.path)) throw new Error('File đang đặt chỉ đọc.')
+    if (hashOf(await readFile(this.path)) !== this.hash) throw new Error(t('File đã đổi trên đĩa sau khi mở, nên không ghi đè. Hãy đóng rồi mở lại.', 'The file changed on disk after it was opened, so it was not overwritten. Close it and open it again.'))
+    if (await isReadOnly(this.path)) throw new Error(t('File đang đặt chỉ đọc.', 'The file is read-only.'))
     try {
       const history = await this.backups.keep(this.original)
       await this.backups.link(history, bytes)
     } catch (e) {
-      throw new Error(`Không sao lưu được bản gốc nên không lưu: ${e.message}`)
+      throw new Error(t(`Không sao lưu được bản gốc nên không lưu: ${e.message}`, `Could not back up the original, so nothing was saved: ${e.message}`))
     }
     await replaceFile(this.path, bytes, this.hash)
     this.original = bytes
@@ -300,6 +309,6 @@ export class Session {
 
   async close() {
     if (!this.dead) await this.host.send(() => {}, 'close', { doc: this.id }, TIMEOUT)
-    this.dead ??= 'Report đã đóng.'
+    this.dead ??= t('Report đã đóng.', 'The report is closed.')
   }
 }

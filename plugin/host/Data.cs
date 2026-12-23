@@ -34,7 +34,7 @@ partial class Doc {
       data = (ISCRDataDefController)client.DataDefController;
       db = (ISCRDatabaseController)client.DatabaseController;
     } else {
-      if (!SubreportNames(r).Contains(name)) throw new Exception("Không tìm thấy subreport " + name + ".");
+      if (!SubreportNames(r).Contains(name)) throw new Exception(T("Không tìm thấy subreport ", "Subreport not found: ") + name + ".");
       var sub = client.SubreportController.GetSubreport(name);
       defs = (ISCRReportDefController2)sub.ReportDefController;
       data = (ISCRDataDefController)sub.DataDefController;
@@ -78,7 +78,7 @@ partial class Doc {
   }
   ParameterField FindParameter(string name) {
     var p = Parameters().FirstOrDefault(x => x.Name == name);
-    if (p == null) throw new Exception("Không tìm thấy parameter " + name + ".");
+    if (p == null) throw new Exception(T("Không tìm thấy parameter ", "Parameter not found: ") + name + ".");
     return p;
   }
 
@@ -163,11 +163,11 @@ partial class Doc {
           Load(trial);
           if (verify != null) verify();
           var worse = BadFormulas().Except(bad).ToList();
-          if (worse.Count > 0) throw new Exception("Công thức sẽ bị hỏng: " + Some(worse.Select(n => "@" + n)) + ". Hãy sửa công thức trước.");
+          if (worse.Count > 0) throw new Exception(T("Công thức sẽ bị hỏng: ", "Formulas would break: ") + Some(worse.Select(n => "@" + n)) + T(". Hãy sửa công thức trước.", ". Fix the formulas first."));
           if (keepObjects) {
             var now = new HashSet<string>(AllObjects().Select(o => o.Name));
             var lost = before.Where(n => !now.Contains(n)).ToList();
-            if (lost.Count > 0) throw new Exception("Crystal sẽ xóa " + lost.Count + " đối tượng trên report: " + Some(lost) + ".");
+            if (lost.Count > 0) throw new Exception(T("Crystal sẽ xóa " + lost.Count + " đối tượng trên report: ", "Crystal would delete " + lost.Count + " object(s) from the report: ") + Some(lost) + ".");
           }
         } catch (Exception e) {
           Load(snapshot);
@@ -179,13 +179,13 @@ partial class Doc {
   }
   static string Some(IEnumerable<string> names) {
     var all = names.ToList();
-    return string.Join(", ", all.Take(5)) + (all.Count > 5 ? " và " + (all.Count - 5) + " mục khác" : "");
+    return string.Join(", ", all.Take(5)) + (all.Count > 5 ? T(" và " + (all.Count - 5) + " mục khác", " and " + (all.Count - 5) + " more") : "");
   }
   /** Crystal's message without the name of our temporary file. */
   static string Reason(Exception e) {
     while (e.InnerException != null) e = e.InnerException;
     var lines = e.Message.Split('\n').Select(x => x.Trim()).Where(x => x != "" && !x.StartsWith("Error in File ")).ToList();
-    return lines.Count == 0 ? "Crystal không lưu được report sau thay đổi này." : string.Join("\n", lines);
+    return lines.Count == 0 ? T("Crystal không lưu được report sau thay đổi này.", "Crystal cannot save the report after this change.") : string.Join("\n", lines);
   }
   HashSet<string> BadFormulas() {
     // Checked under a plain name: Crystal throws on some names that old reports do have.
@@ -217,7 +217,7 @@ partial class Doc {
 
   ISCRField RequireField(string ds) {
     var f = string.IsNullOrEmpty(ds) ? null : data.FindFieldByFormulaForm(ds);
-    if (f == null) throw new Exception("Không tìm thấy field " + ds + ".");
+    if (f == null) throw new Exception(T("Không tìm thấy field ", "Field not found: ") + ds + ".");
     return f;
   }
 
@@ -229,14 +229,14 @@ partial class Doc {
       case "groupEdit": return PlanGroupEdit(op, touched);
       case "groupMove": {
         int from = GroupIndex(op), to = Convert.ToInt32(op["to"]);
-        if (to < 0 || to >= data.DataDefinition.Groups.Count) throw new Exception("Không chuyển nhóm tới đó được.");
+        if (to < 0 || to >= data.DataDefinition.Groups.Count) throw new Exception(T("Không chuyển nhóm tới đó được.", "The group cannot be moved there."));
         return Structural(touched, true, () => data.GroupController.Move(data.DataDefinition.Groups[from], to));
       }
       case "groupDelete": {
         var index = GroupIndex(op);
         // SDK bug: removing a subreport corrupts memory, and these sections go with the group.
         if (GroupSections(index).SelectMany(s => s.ReportObjects.Cast<ISCRReportObject>()).Any(o => o.Kind == CrReportObjectKindEnum.crReportObjectKindSubreport))
-          throw new Exception("Vùng đầu/cuối của nhóm này có subreport, Crystal SDK sẽ bị lỗi khi xóa. Hãy chuyển subreport đi bằng Crystal Designer trước.");
+          throw new Exception(T("Vùng đầu/cuối của nhóm này có subreport, Crystal SDK sẽ bị lỗi khi xóa. Hãy chuyển subreport đi bằng Crystal Designer trước.", "This group's header or footer holds a subreport, and the Crystal SDK fails when deleting it. Move the subreport in Crystal Designer first."));
         RequireGroupFree(index);
         return Structural(touched, false, () => data.GroupController.Remove(data.DataDefinition.Groups[index]));
       }
@@ -259,9 +259,9 @@ partial class Doc {
     if (string.IsNullOrWhiteSpace(text)) return null;
     var error = CheckText(text);
     if (error != null) return error;
-    if (CheckText("if (" + text.TrimEnd().TrimEnd(';') + "\n) then 1 else 0") != null) return "Điều kiện lọc phải cho kết quả đúng hoặc sai, ví dụ: {Table.SoTien} > 0";
+    if (CheckText("if (" + text.TrimEnd().TrimEnd(';') + "\n) then 1 else 0") != null) return T("Điều kiện lọc phải cho kết quả đúng hoặc sai, ví dụ: {Table.SoTien} > 0", "A selection formula must give true or false, for example: {Table.Amount} > 0");
     if (!group && UsesTotals(text, new HashSet<string>(StringComparer.OrdinalIgnoreCase)))
-      return "Bộ lọc dòng chạy trước khi tính tổng nên không dùng được Sum, Count… hoặc running total. Hãy dùng bộ lọc nhóm.";
+      return T("Bộ lọc dòng chạy trước khi tính tổng nên không dùng được Sum, Count… hoặc running total. Hãy dùng bộ lọc nhóm.", "Record selection runs before summaries, so it cannot use Sum, Count… or running totals. Use group selection.");
     return null;
   }
   /** Also looks inside the formulas the text uses. */
@@ -281,7 +281,7 @@ partial class Doc {
     var text = (string)op["text"] ?? "";
     if (string.IsNullOrWhiteSpace(text)) text = "";
     var error = CheckFilter(text, group);
-    if (error != null) throw new Exception((group ? "Lọc nhóm: " : "Lọc dòng: ") + error);
+    if (error != null) throw new Exception((group ? T("Lọc nhóm: ", "Group selection: ") : T("Lọc dòng: ", "Record selection: ")) + error);
     var was = FilterText(group ? data.DataDefinition.GroupFilter : data.DataDefinition.RecordFilter);
     touched.Data = true;
     Action<string> set = t => (group ? data.GroupFilterController : data.RecordFilterController).SetFormulaText(t);
@@ -325,9 +325,9 @@ partial class Doc {
     var grouped = GroupedFields();
     foreach (Dict s in (IList)op["list"]) {
       var f = RequireField((string)s["ds"]);
-      if (list.Any(x => x.Key == f.FormulaForm)) throw new Exception("Đã sắp xếp theo " + f.FormulaForm + " rồi.");
-      if (grouped.Contains(f.FormulaForm)) throw new Exception(f.FormulaForm + " đang là field nhóm. Hãy đổi chiều sắp xếp ở phần Nhóm.");
-      if (!data.SortController.CanSortOn(f)) throw new Exception("Không sắp xếp theo " + f.FormulaForm + " được.");
+      if (list.Any(x => x.Key == f.FormulaForm)) throw new Exception(T("Đã sắp xếp theo " + f.FormulaForm + " rồi.", "Records are already sorted by " + f.FormulaForm + "."));
+      if (grouped.Contains(f.FormulaForm)) throw new Exception(f.FormulaForm + T(" đang là field nhóm. Hãy đổi chiều sắp xếp ở phần Nhóm.", " is a group field. Change its sort direction under Groups."));
+      if (!data.SortController.CanSortOn(f)) throw new Exception(T("Không sắp xếp theo " + f.FormulaForm + " được.", "Cannot sort on " + f.FormulaForm + "."));
       list.Add(new KeyValuePair<string, int>(f.FormulaForm, Convert.ToInt32(s["dir"])));
     }
     touched.Data = true;
@@ -341,15 +341,15 @@ partial class Doc {
 
   int GroupIndex(Dict op) {
     var i = Convert.ToInt32(op["index"]);
-    if (i < 0 || i >= data.DataDefinition.Groups.Count) throw new Exception("Không tìm thấy nhóm này.");
+    if (i < 0 || i >= data.DataDefinition.Groups.Count) throw new Exception(T("Không tìm thấy nhóm này.", "Group not found."));
     return i;
   }
   ISCRField RequireGroupable(string ds, int except) {
     var f = RequireField(ds);
     var groups = data.DataDefinition.Groups;
     for (var i = 0; i < groups.Count; i++)
-      if (i != except && string.Equals(groups[i].ConditionField.FormulaForm, f.FormulaForm, StringComparison.OrdinalIgnoreCase)) throw new Exception("Đã có nhóm theo " + f.FormulaForm + ".");
-    if (!data.GroupController.CanGroupOn(f)) throw new Exception("Không nhóm theo " + f.FormulaForm + " được.");
+      if (i != except && string.Equals(groups[i].ConditionField.FormulaForm, f.FormulaForm, StringComparison.OrdinalIgnoreCase)) throw new Exception(T("Đã có nhóm theo ", "There is already a group on ") + f.FormulaForm + ".");
+    if (!data.GroupController.CanGroupOn(f)) throw new Exception(T("Không nhóm theo " + f.FormulaForm + " được.", "Cannot group on " + f.FormulaForm + "."));
     return f;
   }
   static ISCRGroupOptions GroupOptions(ISCRField f, int date) {
@@ -395,7 +395,7 @@ partial class Doc {
     var ds = op.ContainsKey("ds") ? RequireGroupable((string)op["ds"], index).FormulaForm : null;
     var date = Int(op, "date", -1);
     var dir = Int(op, "dir", -1);
-    if (date >= 0 && ds == null && !(data.DataDefinition.Groups[index].Options is ISCRDateGroupOptions)) throw new Exception("Nhóm này không theo ngày.");
+    if (date >= 0 && ds == null && !(data.DataDefinition.Groups[index].Options is ISCRDateGroupOptions)) throw new Exception(T("Nhóm này không theo ngày.", "This group is not on a date."));
     return Structural(touched, true, () => {
       if (ds != null || date >= 0) {
         var old = data.DataDefinition.Groups[index];
@@ -419,11 +419,11 @@ partial class Doc {
     var ds = RequireField((string)op["ds"]).FormulaForm;
     var how = (CrSummaryOperationEnum)Convert.ToInt32(op["how"]);
     var group = Int(op, "group", -1);
-    if (group >= data.DataDefinition.Groups.Count) throw new Exception("Không tìm thấy nhóm này.");
+    if (group >= data.DataDefinition.Groups.Count) throw new Exception(T("Không tìm thấy nhóm này.", "Group not found."));
     var source = RequireField(ds);
     if ((how == CrSummaryOperationEnum.crSummaryOperationSum || how == CrSummaryOperationEnum.crSummaryOperationAverage) && !IsNumber(source.Type))
-      throw new Exception("Chỉ tính tổng hoặc trung bình được với field kiểu số.");
-    if (!data.SummaryFieldController.CanSummarizeOn(source)) throw new Exception("Không tính tổng trên " + ds + " được.");
+      throw new Exception(T("Chỉ tính tổng hoặc trung bình được với field kiểu số.", "Only number fields can be summed or averaged."));
+    if (!data.SummaryFieldController.CanSummarizeOn(source)) throw new Exception(T("Không tính tổng trên " + ds + " được.", "Cannot summarize " + ds + "."));
     return Structural(touched, true, () => {
       var before = new HashSet<string>(AllObjects().Select(o => o.Name));
       var g = group < 0 ? null : data.DataDefinition.Groups[group];
@@ -436,7 +436,7 @@ partial class Doc {
         if (g != null) next.Group = g;
         data.SummaryFieldController.Add(-1, next); // also puts a field at the left edge of the footer
         shown = AllObjects().FirstOrDefault(o => !before.Contains(o.Name));
-        if (shown == null) throw new Exception("Crystal không đặt được field tổng lên report.");
+        if (shown == null) throw new Exception(T("Crystal không đặt được field tổng lên report.", "Crystal could not place the summary field on the report."));
       } else {
         var foot = g == null ? FirstOf(CrAreaSectionKindEnum.crAreaSectionKindReportFooter)
           : GroupSections(group).First(s => s.Kind == CrAreaSectionKindEnum.crAreaSectionKindGroupFooter);
@@ -452,7 +452,7 @@ partial class Doc {
   }
   RasSection FirstOf(CrAreaSectionKindEnum kind) {
     foreach (RasArea a in defs.ReportDefinition.Areas) if (a.Kind == kind) return a.Sections[0];
-    throw new Exception("Report không có vùng cuối báo cáo.");
+    throw new Exception(T("Report không có vùng cuối báo cáo.", "The report has no report footer."));
   }
   /// A total stands under its column and looks like it.
   void AlignWithColumn(ISCRReportObject total, string ds) {
@@ -488,8 +488,8 @@ partial class Doc {
     return new Dict {
       { "name", p.Name }, { "vt", (int)p.Type }, { "prompt", p.Description ?? "" }, { "multi", p.AllowMultiValue }, { "range", (int)p.ValueRangeKind },
       { "custom", p.AllowCustomCurrentValues }, { "optional", p.IsOptionalPrompt }, { "values", values }, { "ranges", locked },
-      { "fixed", scope != null || IsLink(p) ? "Parameter liên kết với report chính, chỉ xem được ở đây."
-        : p.ParameterType != CrParameterFieldTypeEnum.crParameterFieldTypeReportParameter ? "Parameter của nguồn dữ liệu, chỉ xem được." : null }
+      { "fixed", scope != null || IsLink(p) ? T("Parameter liên kết với report chính, chỉ xem được ở đây.", "This parameter is linked to the main report and is read-only here.")
+        : p.ParameterType != CrParameterFieldTypeEnum.crParameterFieldTypeReportParameter ? T("Parameter của nguồn dữ liệu, chỉ xem được.", "This parameter belongs to the data source and is read-only.") : null }
     };
   }
   static string ValueText(object v, CrFieldValueTypeEnum type) {
@@ -504,36 +504,36 @@ partial class Doc {
     if (IsNumber(type)) {
       double n;
       if (double.TryParse(s, NumberStyles.AllowLeadingSign | NumberStyles.AllowDecimalPoint, CultureInfo.InvariantCulture, out n)) return n;
-      throw new Exception("\"" + s + "\" không phải số. Viết dạng 1234.5");
+      throw new Exception("\"" + s + T("\" không phải số. Viết dạng 1234.5", "\" is not a number. Write it like 1234.5"));
     }
     if (type == CrFieldValueTypeEnum.crFieldValueTypeBooleanField) {
       if (s == "true" || s == "false") return s == "true";
-      throw new Exception("Giá trị đúng/sai phải là true hoặc false.");
+      throw new Exception(T("Giá trị đúng/sai phải là true hoặc false.", "A boolean value must be true or false."));
     }
     DateTime d;
     if (DateTime.TryParseExact(s, new[] { "yyyy-MM-dd", "yyyy-MM-dd HH:mm", "yyyy-MM-dd HH:mm:ss", "dd/MM/yyyy", "dd/MM/yyyy HH:mm", "dd/MM/yyyy HH:mm:ss" }, CultureInfo.InvariantCulture, DateTimeStyles.None, out d)) return d;
-    throw new Exception("\"" + s + "\" không phải ngày. Viết dạng 31/12/2024 hoặc 2024-12-31");
+    throw new Exception("\"" + s + T("\" không phải ngày. Viết dạng 31/12/2024 hoặc 2024-12-31", "\" is not a date. Write it like 31/12/2024 or 2024-12-31"));
   }
 
   Step PlanParameter(Dict op, Touched touched) {
     var add = (string)op["op"] == "paramAdd";
     var name = ((string)op["name"] ?? "").Trim();
-    if (scope != null) throw new Exception("Hãy về report chính để tạo hoặc sửa parameter.");
+    if (scope != null) throw new Exception(T("Hãy về report chính để tạo hoặc sửa parameter.", "Go to the main report to create or edit a parameter."));
     ParameterField next;
     if (add) {
-      if (!Regex.IsMatch(name, "^[A-Za-z_][A-Za-z0-9_]*$")) throw new Exception("Tên parameter chỉ gồm chữ không dấu, số và dấu _, không bắt đầu bằng số.");
-      if (Parameters().Any(p => string.Equals(p.Name, name, StringComparison.OrdinalIgnoreCase))) throw new Exception("Đã có parameter tên " + name + ".");
+      if (!Regex.IsMatch(name, "^[A-Za-z_][A-Za-z0-9_]*$")) throw new Exception(T("Tên parameter chỉ gồm chữ không dấu, số và dấu _, không bắt đầu bằng số.", "A parameter name may hold only unaccented letters, digits and _, and cannot start with a digit."));
+      if (Parameters().Any(p => string.Equals(p.Name, name, StringComparison.OrdinalIgnoreCase))) throw new Exception(T("Đã có parameter tên ", "There is already a parameter named ") + name + ".");
       next = new ParameterFieldClass {
         Name = name, Type = CrFieldValueTypeEnum.crFieldValueTypeStringField, ParameterType = CrParameterFieldTypeEnum.crParameterFieldTypeReportParameter,
         ValueRangeKind = CrParameterValueRangeKindEnum.crParameterValueRangeKindDiscrete, AllowCustomCurrentValues = true
       };
     } else {
       var old = FindParameter(name);
-      if (old.ParameterType != CrParameterFieldTypeEnum.crParameterFieldTypeReportParameter) throw new Exception("Parameter của nguồn dữ liệu, chỉ xem được.");
+      if (old.ParameterType != CrParameterFieldTypeEnum.crParameterFieldTypeReportParameter) throw new Exception(T("Parameter của nguồn dữ liệu, chỉ xem được.", "This parameter belongs to the data source and is read-only."));
       next = (ParameterField)old.Clone(true);
     }
     var type = (CrFieldValueTypeEnum)Int(op, "vt", (int)next.Type);
-    if (!data.ParameterFieldController.IsValidType(type)) throw new Exception("Crystal không có parameter kiểu này.");
+    if (!data.ParameterFieldController.IsValidType(type)) throw new Exception(T("Crystal không có parameter kiểu này.", "Crystal has no parameter of this type."));
     if (type != next.Type) {
       next.Type = type;
       next.DefaultValues.RemoveAll(); // the old values are of the old type
@@ -555,15 +555,15 @@ partial class Doc {
   }
   Step PlanParameterDelete(Dict op, Touched touched) {
     var name = (string)op["name"];
-    if (scope != null) throw new Exception("Hãy về report chính để xóa parameter.");
+    if (scope != null) throw new Exception(T("Hãy về report chính để xóa parameter.", "Go to the main report to delete a parameter."));
     var p = FindParameter(name);
-    if (p.ParameterType != CrParameterFieldTypeEnum.crParameterFieldTypeReportParameter) throw new Exception("Parameter của nguồn dữ liệu, không xóa được.");
+    if (p.ParameterType != CrParameterFieldTypeEnum.crParameterFieldTypeReportParameter) throw new Exception(T("Parameter của nguồn dữ liệu, không xóa được.", "This parameter belongs to the data source and cannot be deleted."));
     // The SDK's own use count misses filters, and a report whose filter names a missing parameter cannot be saved.
     foreach (var f in Formulas())
-      if (Names(f.Text, p.FormulaForm)) throw new Exception("Công thức @" + f.Name + " đang dùng {?" + name + "}.");
+      if (Names(f.Text, p.FormulaForm)) throw new Exception(T("Công thức @" + f.Name + " đang dùng {?", "Formula @" + f.Name + " uses {?") + name + "}.");
     if (Names(FilterText(data.DataDefinition.RecordFilter), p.FormulaForm) || Names(FilterText(data.DataDefinition.GroupFilter), p.FormulaForm))
-      throw new Exception("Điều kiện lọc đang dùng {?" + name + "}.");
-    if (Names(Usage(), p.FormulaForm)) throw new Exception("{?" + name + "} đang được dùng trên report (field, text, điều kiện hoặc liên kết subreport).");
+      throw new Exception(T("Điều kiện lọc đang dùng {?", "A selection formula uses {?") + name + "}.");
+    if (Names(Usage(), p.FormulaForm)) throw new Exception("{?" + name + T("} đang được dùng trên report (field, text, điều kiện hoặc liên kết subreport).", "} is used on the report (a field, text object, condition or subreport link)."));
     return Structural(touched, true, () => data.ParameterFieldController.Remove(FindParameter(name)));
   }
   static bool Names(string text, string form) { return (text ?? "").IndexOf(form, StringComparison.OrdinalIgnoreCase) >= 0; }
@@ -578,6 +578,8 @@ partial class Doc {
     var ids = bag.PropertyIDs.Cast<string>().ToList();
     return PathKeys.Where(ids.Contains).Select(k => Text(bag, k)).FirstOrDefault(v => v != "") ?? "";
   }
+
+  class SchemaRefused : Exception { public SchemaRefused(string m) : base(m) { } }
 
   /**
    * .NET follows a schema's include, import and redefine by itself, to any address, whatever resolver the
@@ -597,17 +599,18 @@ partial class Doc {
           if (r.LocalName != "include" && r.LocalName != "import" && r.LocalName != "redefine") continue;
           var to = (r.GetAttribute("schemaLocation") ?? "").Trim();
           if (to == "") continue;
-          var refused = "File schema trỏ sang \"" + to + "\". Chỉ được trỏ tới file nằm cùng thư mục hoặc thư mục con của nó.";
+          var refused = T("File schema trỏ sang \"" + to + "\". Chỉ được trỏ tới file nằm cùng thư mục hoặc thư mục con của nó.",
+            "The schema file points to \"" + to + "\". It may only point to files in its own folder or below it.");
           // No web or drive address, and nothing escaped: what is checked must be what is opened.
-          if (to.IndexOfAny(new[] { ':', '%' }) >= 0 || to[0] == '/' || to[0] == '\\') throw new Exception(refused);
+          if (to.IndexOfAny(new[] { ':', '%' }) >= 0 || to[0] == '/' || to[0] == '\\') throw new SchemaRefused(refused);
           var next = Path.GetFullPath(Path.Combine(here, to.Replace('/', '\\')));
-          if (!next.StartsWith(root, StringComparison.OrdinalIgnoreCase)) throw new Exception(refused);
+          if (!next.StartsWith(root, StringComparison.OrdinalIgnoreCase)) throw new SchemaRefused(refused);
           if (!File.Exists(next)) continue;
           // A link inside the folder may lead anywhere.
           for (var at = next; at.Length > root.Length; at = Path.GetDirectoryName(at))
-            if ((File.GetAttributes(at) & FileAttributes.ReparsePoint) != 0) throw new Exception(refused);
+            if ((File.GetAttributes(at) & FileAttributes.ReparsePoint) != 0) throw new SchemaRefused(refused);
           if (!files.Contains(next, StringComparer.OrdinalIgnoreCase)) files.Add(next);
-          if (files.Count > 50) throw new Exception("File schema trỏ tới quá nhiều file.");
+          if (files.Count > 50) throw new SchemaRefused(T("File schema trỏ tới quá nhiều file.", "The schema file points to too many files."));
         }
     }
   }
@@ -619,8 +622,8 @@ partial class Doc {
       RequireLocalSchema(path);
       using (var r = XmlReader.Create(path, safe)) set.ReadXmlSchema(r);
       if (set.Tables.Count == 0) using (var r = XmlReader.Create(path, safe)) set.InferXmlSchema(r, null);
-    } catch (Exception e) { throw new Exception("Không đọc được file schema: " + e.Message); }
-    if (set.Tables.Count == 0) throw new Exception("File này không có bảng nào.");
+    } catch (Exception e) { throw new Exception(T("Không đọc được file schema: ", "Could not read the schema file: ") + e.Message); }
+    if (set.Tables.Count == 0) throw new Exception(T("File này không có bảng nào.", "This file has no tables."));
     return set;
   }
 
@@ -629,21 +632,22 @@ partial class Doc {
   Step PlanSchema(Dict op, Touched touched) {
     var path = ((string)op["path"] ?? "").Trim().Trim('"').Trim();
     var ext = path == "" ? "" : Path.GetExtension(path).ToLowerInvariant();
-    if (ext != ".xsd" && ext != ".xml") throw new Exception("Hãy nhập đường dẫn đầy đủ tới file .xsd hoặc .xml.");
-    if (!Path.IsPathRooted(path) || !File.Exists(path)) throw new Exception("Không tìm thấy file " + path);
+    if (ext != ".xsd" && ext != ".xml") throw new Exception(T("Hãy nhập đường dẫn đầy đủ tới file .xsd hoặc .xml.", "Enter the full path of an .xsd or .xml file."));
+    if (!Path.IsPathRooted(path) || !File.Exists(path)) throw new Exception(T("Không tìm thấy file ", "File not found: ") + path);
     var places = Places(op.ContainsKey("subs") && (bool)op["subs"]);
     var back = places.Any(p => !IsXml(p.Table));
     if (!back) places = Places(false); // a new schema for dataset tables stays within what is being edited
-    if (places.Count == 0) throw new Exception("Report không có bảng nào.");
+    if (places.Count == 0) throw new Exception(T("Report không có bảng nào.", "The report has no tables."));
     var schema = ReadSchema(path);
     var names = new List<KeyValuePair<Place, string>>(); // table -> table in the file
     var usage = Usage();
     foreach (var p in places) {
       var t = p.Table;
       var next = schema.Tables.Contains(t.Name) ? schema.Tables[t.Name] : places.Count == 1 && schema.Tables.Count == 1 ? schema.Tables[0] : null;
-      if (next == null) throw new Exception("File schema không có bảng " + Label(p) + ". File có: " + Some(schema.Tables.Cast<DataTable>().Select(x => x.TableName)) + ".");
+      if (next == null) throw new Exception(T("File schema không có bảng " + Label(p) + ". File có: ", "The schema file has no table " + Label(p) + ". The file has: ") + Some(schema.Tables.Cast<DataTable>().Select(x => x.TableName)) + ".");
       var lost = t.DataFields.Cast<ISCRField>().Where(f => !next.Columns.Contains(f.Name) && (!IsXml(t) || Names(usage, f.FormulaForm))).Select(f => f.Name).ToList();
-      if (lost.Count > 0) throw new Exception((IsXml(t) ? "File schema thiếu cột đang dùng trên report: " : "File schema thiếu cột của bảng " + Label(p) + ": ") + Some(lost) + ".");
+      if (lost.Count > 0) throw new Exception((IsXml(t) ? T("File schema thiếu cột đang dùng trên report: ", "The schema file is missing columns used on the report: ")
+        : T("File schema thiếu cột của bảng " + Label(p) + ": ", "The schema file is missing columns of table " + Label(p) + ": ")) + Some(lost) + ".");
       names.Add(new KeyValuePair<Place, string>(p, next.TableName));
     }
     var connection = "{" + Guid.NewGuid() + "}";

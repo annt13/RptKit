@@ -1,4 +1,5 @@
 // The open report: talks to the worker and keeps Orca's copy of the file up to date.
+import { lang, t } from '../i18n'
 export type Obj = {
   name: string; kind: number; sec: string; x: number; y: number; w: number; h: number
   locked?: string; sup?: boolean; grow?: boolean; al?: number; rot?: number; text?: string; ds?: string
@@ -83,10 +84,10 @@ type Answer = { warning?: string; history?: string; parts?: number; data?: strin
 const PART = 45 * 1024 // 60 KiB as base64
 const wait = (ms: number) => new Promise((r) => setTimeout(r, ms))
 
-async function request(name: string, input: unknown): Promise<Answer> {
+async function request(name: string, input: object): Promise<Answer> {
   for (;;) {
     try {
-      return (await orca.plugin.request(name, input as never, { timeoutMs: 120_000 })) as Answer
+      return (await orca.plugin.request(name, { ...input, lang: lang() } as never, { timeoutMs: 120_000 })) as Answer
     } catch (e) {
       const error = e as { code?: string; retryAfterMs?: number }
       if (error.code !== 'rate_limited') throw e
@@ -169,11 +170,11 @@ export class Report {
   private async load(fresh = false): Promise<Model> {
     await this.upload(await gzip(this.bytes))
     const result = await this.raw('open', { fresh, history: this.history })
-    if (!result) throw new Error('Không gửi được file tới Crystal.')
+    if (!result) throw new Error(t().report.sendFailed)
     const model = JSON.parse(new TextDecoder().decode(result)) as Model
     if (this.scope === null) return model
     const inner = await this.raw('model', { scope: this.scope })
-    if (!inner) throw new Error('Mất kết nối tới Crystal.')
+    if (!inner) throw new Error(t().report.disconnected)
     return JSON.parse(new TextDecoder().decode(inner)) as Model
   }
 
@@ -203,7 +204,7 @@ export class Report {
         await this.recover()
         result = await this.raw(cmd, args)
       }
-      if (!result) throw new Error('Mất kết nối tới Crystal.')
+      if (!result) throw new Error(t().report.disconnected)
       if (changes) this.touch()
       return JSON.parse(new TextDecoder().decode(result)) as T
     })
@@ -232,7 +233,7 @@ export class Report {
   private binary(cmd: string, args: object): Promise<Uint8Array> {
     return this.enqueue(async () => {
       const bytes = await this.raw(cmd, args)
-      if (!bytes) throw new Error('Bản xem trước đã cũ. Hãy bấm Làm mới.')
+      if (!bytes) throw new Error(t().report.stalePreview)
       return bytes
     })
   }

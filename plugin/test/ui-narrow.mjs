@@ -41,7 +41,7 @@ const server = http.createServer(async (q, r) => {
 }).listen(0)
 const url = `http://localhost:${server.address().port}/`
 const browser = await chromium.launch({ channel: 'msedge' })
-const page = await browser.newPage({ viewport: { width: 1280, height: 800 } })
+const page = await browser.newPage({ viewport: { width: 1280, height: 800 }, locale: 'vi-VN' })
 page.on('pageerror', (e) => console.log('PAGE ERROR', e.message)); page.on('console', (m) => m.type() === 'error' && console.log('console', m.text()))
 const t0 = performance.now()
 const check = (what, ok, more = '') => console.log(ok ? 'ok  ' : 'FAIL', what, ok ? '' : more)

@@ -1,11 +1,12 @@
-// "Sửa nhiều file": what was chosen, the run in progress and its rows. Kept outside React, so that
+// Batch edit: what was chosen, the run in progress and its rows. Kept outside React, so that
 // closing the dialog does not lose a run.
 import { report } from '@/core'
+import { lang } from '@/i18n'
 
 export type ChangeType = 'replaceText' | 'font' | 'replaceFormula' | 'schema' | 'props'
 export type Change = { key: number; type: ChangeType; find: string; replace: string; matchCase: boolean; from: string; name: string; size: string; path: string; match: string; prop: string; value: string }
-export type BatchRow = { i: number; file: string; status: 'change' | 'nochange' | 'filtered' | 'error' | 'unopenable' | 'skip' | 'done'; count: number; changes: string[]; notes: string[]; skipped?: number; held?: boolean }
-export type Run = { job: number; kind: 'dry' | 'apply' | 'check' | 'restore'; running: boolean; total: number; done: number; rows: BatchRow[]; error?: string; batchId?: string; cancelled?: boolean; changes?: Made[] }
+export type BatchRow = { i: number; file: string; status: 'change' | 'nochange' | 'filtered' | 'error' | 'unopenable' | 'skip' | 'done'; count: number; changes: string[]; notes: string[]; skipped?: number; held?: boolean; released?: boolean }
+export type Run = { job: number; kind: 'dry' | 'apply' | 'check' | 'restore'; running: boolean; total: number; done: number; rows: BatchRow[]; error?: string; gone?: boolean; batchId?: string; cancelled?: boolean; changes?: Made[] }
 /** A change as a past batch recorded it. */
 export type Made = { type: ChangeType; find?: string; replace?: string; from?: string; name?: string; size?: number; path?: string; match?: string; set?: Record<string, unknown> }
 export type Folders = { path: string; parent: string | null; folders: { name: string; path: string }[]; reports: number }
@@ -31,7 +32,9 @@ export const batch = {
   past: [] as Past[],
   /** What all batch backups take on this machine. */
   usage: { count: 0, bytes: 0 },
-  error: ''
+  error: '',
+  /** The settings changed between the dry run and the click on Apply. */
+  outdated: false
 }
 let version = 0
 const listeners = new Set<() => void>()
@@ -42,7 +45,7 @@ export function redraw() { version++; for (const fn of listeners) fn() }
 async function ask<T>(action: string, args: object = {}): Promise<T> {
   for (;;) {
     try {
-      const answer = (await orca.plugin.request('rpt.batch', { action, ...args } as never, { timeoutMs: 60_000 })) as T & { error?: string }
+      const answer = (await orca.plugin.request('rpt.batch', { action, ...args, lang: lang() } as never, { timeoutMs: 60_000 })) as T & { error?: string }
       // A status carries the error of the run; the others mean the request itself failed.
       if (answer.error && action !== 'status') throw new Error(answer.error)
       return answer
@@ -67,6 +70,7 @@ export function removeChange(key: number) {
 export function stale() {
   if (batch.run?.kind === 'dry' && !batch.run.running) batch.run = null
   batch.error = ''
+  batch.outdated = false
   redraw()
 }
 export function setFolder(path: string) {
@@ -87,8 +91,8 @@ function toChange(c: Change) {
 async function follow(job: number) {
   const run = batch.run!
   while (batch.run === run && run.job === job) {
-    const s = await ask<Run & { gone?: boolean }>('status', { job, after: run.rows.length })
-    if (s.gone) { run.running = false; run.error = 'Orca đã khởi động lại phần xử lý. Xem "Các lần sửa trước" để khôi phục nếu cần.'; break }
+    const s = await ask<Run>('status', { job, after: run.rows.length })
+    if (s.gone) { run.running = false; run.gone = true; break }
     run.rows.push(...s.rows)
     Object.assign(run, { total: s.total, done: s.done, error: s.error, batchId: s.batchId, changes: s.changes, cancelled: s.cancelled, running: s.running || run.rows.length < s.done })
     redraw()
@@ -101,6 +105,7 @@ async function follow(job: number) {
 
 async function begin(kind: Run['kind'], args: object) {
   batch.error = ''
+  batch.outdated = false
   batch.starting = true // locks the form from the click on, not only once the worker answers
   redraw()
   try {
@@ -138,7 +143,7 @@ export function apply() {
   // What is written has to be what the form on screen says.
   if (JSON.stringify(settings()) !== batch.asked) {
     batch.run = null
-    batch.error = 'Thiết lập đã đổi sau khi chạy thử. Hãy chạy thử lại.'
+    batch.outdated = true
     return redraw()
   }
   return begin('apply', { job: batch.run!.job, without: [...batch.without] })
@@ -156,7 +161,7 @@ export async function release(row: BatchRow) {
   try {
     await ask('release', { job: batch.run!.job, i: row.i })
     row.held = false
-    row.notes = ['Đã bỏ khóa. Hãy chạy lại (chạy thử hoặc khôi phục) để áp dụng cho file này.']
+    row.released = true
   } catch (e) { batch.error = (e as Error).message }
   redraw()
 }

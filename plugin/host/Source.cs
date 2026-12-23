@@ -99,16 +99,16 @@ partial class Doc {
       Type = Str(op, "type"), Provider = Str(op, "provider"), Server = Str(op, "server"), Database = Str(op, "database"), User = Str(op, "user"),
       Password = op.ContainsKey("password") ? (string)op["password"] ?? "" : "", Windows = op.ContainsKey("windows") && (bool)op["windows"]
     };
-    if (t.Type != "dsn" && t.Type != "string" && t.Type != "oledb") throw new Exception("Kiểu kết nối không hỗ trợ.");
-    if (t.Server == "") throw new Exception(t.Type == "dsn" ? "Hãy nhập tên DSN." : t.Type == "string" ? "Hãy nhập chuỗi kết nối." : "Hãy nhập server.");
+    if (t.Type != "dsn" && t.Type != "string" && t.Type != "oledb") throw new Exception(T("Kiểu kết nối không hỗ trợ.", "Unsupported connection type."));
+    if (t.Server == "") throw new Exception(t.Type == "dsn" ? T("Hãy nhập tên DSN.", "Enter the DSN name.") : t.Type == "string" ? T("Hãy nhập chuỗi kết nối.", "Enter the connection string.") : T("Hãy nhập server.", "Enter the server."));
     if (t.Type == "string") {
       // The string is saved inside the report, so nothing secret may be in it.
       if (Regex.IsMatch(t.Server, @"(^|;)\s*(PWD|Password|UID|User ID)\s*=", RegexOptions.IgnoreCase))
-        throw new Exception("Đừng ghi UID hoặc PWD trong chuỗi kết nối vì chuỗi được lưu vào file report. Hãy nhập ở ô User và Mật khẩu.");
+        throw new Exception(T("Đừng ghi UID hoặc PWD trong chuỗi kết nối vì chuỗi được lưu vào file report. Hãy nhập ở ô User và Mật khẩu.", "Do not put UID or PWD in the connection string, because the string is saved in the report file. Enter them in the User and Password boxes."));
       t.Server = t.Server.TrimEnd(';');
     }
     if (t.Type == "oledb" && t.Provider == "") t.Provider = "SQLOLEDB";
-    if (t.Type == "dsn" && t.Windows) throw new Exception("Cách đăng nhập của DSN nằm trong chính DSN. Hãy bỏ chọn đăng nhập Windows và để trống user.");
+    if (t.Type == "dsn" && t.Windows) throw new Exception(T("Cách đăng nhập của DSN nằm trong chính DSN. Hãy bỏ chọn đăng nhập Windows và để trống user.", "A DSN holds its own sign-in method. Clear Windows authentication and leave the user empty."));
     if (t.Windows) { t.User = ""; t.Password = ""; }
     return t;
   }
@@ -169,18 +169,18 @@ partial class Doc {
   }
 
   static string Category(CrFieldValueTypeEnum t) {
-    if (IsNumber(t)) return "số";
-    if (IsDate(t) || t == CrFieldValueTypeEnum.crFieldValueTypeTimeField) return "ngày giờ";
-    if (t == CrFieldValueTypeEnum.crFieldValueTypeBooleanField) return "đúng/sai";
-    if (t == CrFieldValueTypeEnum.crFieldValueTypeStringField || t == CrFieldValueTypeEnum.crFieldValueTypeTransientMemoField || t == CrFieldValueTypeEnum.crFieldValueTypePersistentMemoField) return "chữ";
-    return "dữ liệu nhị phân";
+    if (IsNumber(t)) return T("số", "number");
+    if (IsDate(t) || t == CrFieldValueTypeEnum.crFieldValueTypeTimeField) return T("ngày giờ", "date/time");
+    if (t == CrFieldValueTypeEnum.crFieldValueTypeBooleanField) return T("đúng/sai", "boolean");
+    if (t == CrFieldValueTypeEnum.crFieldValueTypeStringField || t == CrFieldValueTypeEnum.crFieldValueTypeTransientMemoField || t == CrFieldValueTypeEnum.crFieldValueTypePersistentMemoField) return T("chữ", "text");
+    return T("dữ liệu nhị phân", "binary data");
   }
   static string Category(Type t) {
-    if (t == typeof(string) || t == typeof(Guid)) return "chữ";
-    if (t == typeof(bool)) return "đúng/sai";
-    if (t == typeof(DateTime) || t == typeof(TimeSpan) || t == typeof(DateTimeOffset)) return "ngày giờ";
-    if (t == typeof(byte[])) return "dữ liệu nhị phân";
-    return "số";
+    if (t == typeof(string) || t == typeof(Guid)) return T("chữ", "text");
+    if (t == typeof(bool)) return T("đúng/sai", "boolean");
+    if (t == typeof(DateTime) || t == typeof(TimeSpan) || t == typeof(DateTimeOffset)) return T("ngày giờ", "date/time");
+    if (t == typeof(byte[])) return T("dữ liệu nhị phân", "binary data");
+    return T("số", "number");
   }
 
   /**
@@ -212,21 +212,21 @@ partial class Doc {
           var qualified = Qualified(p.Table.QualifiedName, p.Name, (string)Connection(p.Table)["database"], target.Database, HasSchemas(c));
           names.Add(qualified);
           var columns = Columns(c, qualified, p.Name);
-          if (columns == null) { problems.Add("Không có bảng " + (qualified == p.Name ? "" : qualified + ": ") + Label(p) + " (hoặc không được đọc bảng này)."); continue; }
+          if (columns == null) { problems.Add(T("Không có bảng ", "No table ") + (qualified == p.Name ? "" : qualified + ": ") + Label(p) + T(" (hoặc không được đọc bảng này).", " (or no permission to read it).")); continue; }
           var missing = new List<string>();
           var different = new List<string>();
           foreach (ISCRField f in p.Table.DataFields) {
             Type type;
             if (!columns.TryGetValue(f.Name, out type)) missing.Add(f.Name);
-            else if (Category(f.Type) != Category(type)) different.Add(f.Name + " (report: " + Category(f.Type) + ", nguồn: " + Category(type) + ")");
+            else if (Category(f.Type) != Category(type)) different.Add(f.Name + " (report: " + Category(f.Type) + T(", nguồn: ", ", source: ") + Category(type) + ")");
           }
-          if (missing.Count > 0) problems.Add("Bảng " + Label(p) + " thiếu cột: " + Some(missing) + ".");
-          if (different.Count > 0) problems.Add("Bảng " + Label(p) + " khác kiểu cột: " + Some(different) + ".");
+          if (missing.Count > 0) problems.Add(T("Bảng " + Label(p) + " thiếu cột: ", "Table " + Label(p) + " is missing columns: ") + Some(missing) + ".");
+          if (different.Count > 0) problems.Add(T("Bảng " + Label(p) + " khác kiểu cột: ", "Table " + Label(p) + " has columns of another type: ") + Some(different) + ".");
         }
     } catch (Exception e) {
-      throw new Exception("Không kết nối được: " + Scrub(e.Message, target.Password));
+      throw new Exception(T("Không kết nối được: ", "Could not connect: ") + Scrub(e.Message, target.Password));
     }
-    if (problems.Count > 0) throw new Exception(string.Join("\n", problems.Take(6)) + (problems.Count > 6 ? "\n… và " + (problems.Count - 6) + " lỗi khác" : ""));
+    if (problems.Count > 0) throw new Exception(string.Join("\n", problems.Take(6)) + (problems.Count > 6 ? T("\n… và " + (problems.Count - 6) + " lỗi khác", "\n… and " + (problems.Count - 6) + " more errors") : ""));
     return names;
   }
   static string Scrub(string message, string password) {
@@ -263,9 +263,9 @@ partial class Doc {
     var alias = Str(op, "alias");
     var places = Places(op.ContainsKey("subs") && (bool)op["subs"])
       .Where(p => (string)Connection(p.Table)["key"] == key && (alias == "" || p.Sub == scope && p.Alias == alias)).ToList();
-    if (places.Count == 0) throw new Exception("Không còn bảng nào dùng kết nối này.");
+    if (places.Count == 0) throw new Exception(T("Không còn bảng nào dùng kết nối này.", "No table uses this connection any more."));
     var odd = places.FirstOrDefault(p => p.Table is ISCRCommandTable || p.Table is ISCRProcedure);
-    if (odd != null) throw new Exception("Bảng " + Label(odd) + " là câu lệnh SQL hoặc stored procedure; hãy đổi bằng Crystal Designer.");
+    if (odd != null) throw new Exception(T("Bảng " + Label(odd) + " là câu lệnh SQL hoặc stored procedure; hãy đổi bằng Crystal Designer.", "Table " + Label(odd) + " is a SQL command or stored procedure; change it in Crystal Designer."));
     return places;
   }
 
@@ -293,7 +293,7 @@ partial class Doc {
         connected = (string)Connection(Live(places[0]))["key"];
       } catch (Exception e) {
         while (e.InnerException != null) e = e.InnerException;
-        throw new Exception("Crystal không đổi được kết nối: " + Scrub(e.Message, target.Password));
+        throw new Exception(T("Crystal không đổi được kết nối: ", "Crystal could not change the connection: ") + Scrub(e.Message, target.Password));
       }
     });
     return step;
@@ -318,7 +318,7 @@ partial class Doc {
       var rows = -1;
       if (from == "xml") rows = FillFromFile(all, sources, (string)request["file"], notes);
       else if (from == "db") LogOn(report, all, sources, request.ContainsKey("logins") ? (Dict)request["logins"] : new Dict(), passwords);
-      else throw new Exception("Nguồn dữ liệu không hỗ trợ.");
+      else throw new Exception(T("Nguồn dữ liệu không hỗ trợ.", "Unsupported data source."));
       SetParameters(report, request.ContainsKey("params") ? (IList)request["params"] : new object[0]);
 
       var replaced = new List<string>();
@@ -327,8 +327,9 @@ partial class Doc {
         try {
           // Only nothing or something: with groups Crystal counts the groups, not the records.
           // Subreports may still have something to print when the report itself has no records.
-          if (Count(report) == 0 && all.Count == 1) throw new EmptyException(rows == 0 ? "Nguồn dữ liệu không có dòng nào."
-            : "Không còn dòng nào sau khi lọc: điều kiện lọc của report (với các tham số đã nhập) loại hết dữ liệu" + (rows > 0 ? " (file có " + rows + " dòng)." : "."));
+          if (Count(report) == 0 && all.Count == 1) throw new EmptyException(rows == 0 ? T("Nguồn dữ liệu không có dòng nào.", "The data source has no records.")
+            : T("Không còn dòng nào sau khi lọc: điều kiện lọc của report (với các tham số đã nhập) loại hết dữ liệu", "No records are left after selection: the report's selection formulas (with the parameters entered) remove all the data")
+              + (rows > 0 ? T(" (file có " + rows + " dòng).", " (the file has " + rows + " records).") : "."));
           using (var s = report.ExportToStream(ExportFormatType.PortableDocFormat))
           using (var m = new MemoryStream()) { s.CopyTo(m); bytes = m.ToArray(); }
           if (request.ContainsKey("csv")) // for the tests only; the worker never asks for it
@@ -341,7 +342,7 @@ partial class Doc {
           if (attempt >= 40 || !ReplaceUnavailable(all, e, replaced, computed)) throw new Exception(Failure(e));
         }
       info["replaced"] = replaced;
-      if (all.Count > 1 && Count(report) == 0) notes.Add(rows == 0 ? "Report chính không có dòng nào." : "Không còn dòng nào sau khi lọc ở report chính.");
+      if (all.Count > 1 && Count(report) == 0) notes.Add(rows == 0 ? T("Report chính không có dòng nào.", "The main report has no records.") : T("Không còn dòng nào sau khi lọc ở report chính.", "No records are left after selection in the main report."));
       info["notes"] = notes;
       return bytes;
     } catch (Exception e) {
@@ -434,10 +435,10 @@ partial class Doc {
     var type = kind == ParameterValueKind.BooleanParameter ? CrFieldValueTypeEnum.crFieldValueTypeBooleanField
       : kind == ParameterValueKind.NumberParameter || kind == ParameterValueKind.CurrencyParameter ? CrFieldValueTypeEnum.crFieldValueTypeNumberField
       : CrFieldValueTypeEnum.crFieldValueTypeDateTimeField;
-    if (s.Trim() == "") throw new Exception("Hãy nhập giá trị cho tham số " + name + ".");
+    if (s.Trim() == "") throw new Exception(T("Hãy nhập giá trị cho tham số ", "Enter a value for parameter ") + name + ".");
     DateTime time;
     if (kind == ParameterValueKind.TimeParameter && DateTime.TryParseExact(s.Trim(), new[] { "H:mm", "H:mm:ss" }, CultureInfo.InvariantCulture, DateTimeStyles.NoCurrentDateDefault, out time)) return time;
-    try { return ParseValue(s, type); } catch (Exception e) { throw new Exception("Tham số " + name + ": " + e.Message); }
+    try { return ParseValue(s, type); } catch (Exception e) { throw new Exception(T("Tham số ", "Parameter ") + name + ": " + e.Message); }
   }
 
   /// Values come as [{name, sub, values: [{v} or {from, to}]}].
@@ -453,7 +454,7 @@ partial class Doc {
           if (v.ContainsKey("v")) values2.Add(new ParameterDiscreteValue { Value = ParameterValue((string)v["v"], p.ParameterValueKind, p.Name) });
           else {
             string low = Str(v, "from"), high = Str(v, "to");
-            if (low == "" && high == "") throw new Exception("Hãy nhập khoảng giá trị cho tham số " + p.Name + ".");
+            if (low == "" && high == "") throw new Exception(T("Hãy nhập khoảng giá trị cho tham số ", "Enter a value range for parameter ") + p.Name + ".");
             var range = new ParameterRangeValue {
               LowerBoundType = low == "" ? RangeBoundType.NoBound : RangeBoundType.BoundInclusive,
               UpperBoundType = high == "" ? RangeBoundType.NoBound : RangeBoundType.BoundInclusive
@@ -465,7 +466,7 @@ partial class Doc {
         }
       if (values2.Count == 0) {
         if (p.IsOptionalPrompt) continue;
-        throw new Exception("Hãy nhập giá trị cho tham số " + p.Name + ".");
+        throw new Exception(T("Hãy nhập giá trị cho tham số ", "Enter a value for parameter ") + p.Name + ".");
       }
       p.ApplyCurrentValues(values2);
     }
@@ -484,10 +485,11 @@ partial class Doc {
     while (e.InnerException != null) e = e.InnerException;
     var message = Reason(e);
     if (message.IndexOf("logon failed", StringComparison.OrdinalIgnoreCase) >= 0 || message.IndexOf("log on parameters", StringComparison.OrdinalIgnoreCase) >= 0)
-      return "Không đăng nhập được cơ sở dữ liệu: kiểm tra user, mật khẩu và server.\n" + message;
+      return T("Không đăng nhập được cơ sở dữ liệu: kiểm tra user, mật khẩu và server.\n", "Database logon failed: check the user, password and server.\n") + message;
     var m = Regex.Match(message, @"Error in formula\s+<?(.+?)>?\s*[:.]", RegexOptions.IgnoreCase);
-    if (m.Success) return "Công thức " + m.Groups[1].Value + " của report không chạy được với dữ liệu này, nên không in được.\n" + message;
-    return "Crystal không in được với dữ liệu này:\n" + message;
+    if (m.Success) return T("Công thức " + m.Groups[1].Value + " của report không chạy được với dữ liệu này, nên không in được.\n",
+      "The report's formula " + m.Groups[1].Value + " does not run with this data, so it cannot be printed.\n") + message;
+    return T("Crystal không in được với dữ liệu này:\n", "Crystal cannot print with this data:\n") + message;
   }
 
   /// A formula that does not compile on this machine (a missing UFL, say) can show its name instead,
@@ -523,7 +525,7 @@ partial class Doc {
 
   static DataSet ReadData(string path) {
     path = (path ?? "").Trim().Trim('"').Trim();
-    if (path == "" || !Path.IsPathRooted(path) || !File.Exists(path)) throw new Exception("Không tìm thấy file dữ liệu " + path);
+    if (path == "" || !Path.IsPathRooted(path) || !File.Exists(path)) throw new Exception(T("Không tìm thấy file dữ liệu ", "Data file not found: ") + path);
     var set = new DataSet { EnforceConstraints = false };
     var safe = new XmlReaderSettings { DtdProcessing = DtdProcessing.Prohibit, XmlResolver = null };
     try {
@@ -531,13 +533,13 @@ partial class Doc {
       using (var r = XmlReader.Create(path, safe)) set.ReadXml(r, XmlReadMode.Auto);
     }
     // The parser's message can quote the data, so only the place is passed on.
-    catch (XmlException e) { throw new Exception("File dữ liệu không phải XML hợp lệ (dòng " + e.LineNumber + ", cột " + e.LinePosition + ")."); }
-    catch (IOException e) { throw new Exception("Không đọc được file dữ liệu: " + e.Message); }
+    catch (XmlException e) { throw new Exception(T("File dữ liệu không phải XML hợp lệ (dòng " + e.LineNumber + ", cột " + e.LinePosition + ").", "The data file is not valid XML (line " + e.LineNumber + ", column " + e.LinePosition + ").")); }
+    catch (IOException e) { throw new Exception(T("Không đọc được file dữ liệu: ", "Could not read the data file: ") + e.Message); }
+    catch (SchemaRefused) { throw; }
     catch (Exception e) {
-      if (e.Message.StartsWith("File schema")) throw;
-      throw new Exception("Không đọc được file dữ liệu này (" + e.GetType().Name + "). Cần XML do DataSet.WriteXml ghi ra.");
+      throw new Exception(T("Không đọc được file dữ liệu này (" + e.GetType().Name + "). Cần XML do DataSet.WriteXml ghi ra.", "Could not read this data file (" + e.GetType().Name + "). It must be XML written by DataSet.WriteXml."));
     }
-    if (set.Tables.Count == 0) throw new Exception("File này không có bảng nào.");
+    if (set.Tables.Count == 0) throw new Exception(T("File này không có bảng nào.", "This file has no tables."));
     return set;
   }
 
@@ -556,10 +558,10 @@ partial class Doc {
         var from = set.Tables.Contains(name) ? set.Tables[name] : set.Tables.Contains(t.Name) ? set.Tables[t.Name] : null;
         if (from == null && set.Tables.Count == 1 && all.Count == 1 && r.Database.Tables.Count == 1) {
           from = set.Tables[0];
-          notes.Add("Bảng " + where + " lấy dữ liệu từ bảng " + from.TableName + " của file.");
+          notes.Add(T("Bảng " + where + " lấy dữ liệu từ bảng " + from.TableName + " của file.", "Table " + where + " takes its data from table " + from.TableName + " of the file."));
         }
         if (from == null) {
-          problems.Add("Thiếu bảng " + where + ".");
+          problems.Add(T("Thiếu bảng ", "Missing table ") + where + ".");
           continue;
         }
         var data = new DbTable(t.Name);
@@ -585,24 +587,25 @@ partial class Doc {
           data.Rows.Add(values);
         }
         foreach (var c in columns)
-          if (wrong[c.Item1.Ordinal] > 0) bad.Add(c.Item1.ColumnName + " (" + wrong[c.Item1.Ordinal] + " giá trị không phải " + Kind(c.Item1.DataType) + ")");
-        if (missing.Count > 0) problems.Add("Bảng " + where + " thiếu cột đang dùng: " + Some(missing) + ".");
-        if (bad.Count > 0) problems.Add("Bảng " + where + " sai kiểu ở cột: " + Some(bad) + ".");
-        if (unused.Count > 0) notes.Add("Bảng " + where + " thiếu " + unused.Count + " cột không dùng tới, để trống.");
+          if (wrong[c.Item1.Ordinal] > 0) bad.Add(c.Item1.ColumnName + " (" + wrong[c.Item1.Ordinal] + T(" giá trị không phải ", " values that are not ") + Kind(c.Item1.DataType) + ")");
+        if (missing.Count > 0) problems.Add(T("Bảng " + where + " thiếu cột đang dùng: ", "Table " + where + " is missing columns in use: ") + Some(missing) + ".");
+        if (bad.Count > 0) problems.Add(T("Bảng " + where + " sai kiểu ở cột: ", "Table " + where + " has wrong types in columns: ") + Some(bad) + ".");
+        if (unused.Count > 0) notes.Add(T("Bảng " + where + " thiếu " + unused.Count + " cột không dùng tới, để trống.", "Table " + where + " lacks " + unused.Count + " unused column(s), left empty."));
         if (sub == null) rows = Math.Max(rows, data.Rows.Count);
         made.Add(Tuple.Create(t, data));
       }
     }
     if (problems.Count > 0)
-      throw new Exception("File dữ liệu không khớp với report:\n" + string.Join("\n", problems.Take(8)) + (problems.Count > 8 ? "\n… và " + (problems.Count - 8) + " lỗi khác" : "")
-        + "\nFile có các bảng: " + Some(set.Tables.Cast<DbTable>().Select(x => x.TableName))
-        + ". Bảng không có dòng nào, hoặc cột trống ở mọi dòng, chỉ có trong file khi ghi kèm schema (XmlWriteMode.WriteSchema).");
+      throw new Exception(T("File dữ liệu không khớp với report:\n", "The data file does not match the report:\n") + string.Join("\n", problems.Take(8))
+        + (problems.Count > 8 ? T("\n… và " + (problems.Count - 8) + " lỗi khác", "\n… and " + (problems.Count - 8) + " more errors") : "")
+        + T("\nFile có các bảng: ", "\nTables in the file: ") + Some(set.Tables.Cast<DbTable>().Select(x => x.TableName))
+        + T(". Bảng không có dòng nào, hoặc cột trống ở mọi dòng, chỉ có trong file khi ghi kèm schema (XmlWriteMode.WriteSchema).", ". A table without rows, or a column empty in every row, is only in the file when written with its schema (XmlWriteMode.WriteSchema)."));
     foreach (var m in made) m.Item1.SetDataSource(m.Item2);
     return rows;
   }
 
   static Type TypeOf(FieldValueType v) { return Preview.TypeOf(v); }
-  static string Kind(Type t) { return t == typeof(DateTime) ? "ngày giờ" : t == typeof(bool) ? "đúng/sai" : t == typeof(byte[]) ? "base64" : "số hợp lệ"; }
+  static string Kind(Type t) { return t == typeof(DateTime) ? T("ngày giờ", "date/time") : t == typeof(bool) ? T("đúng/sai", "boolean") : t == typeof(byte[]) ? "base64" : T("số hợp lệ", "valid numbers"); }
 
   /// Without a schema in the file every value arrives as text.
   static bool TryValue(object value, Type type, out object result) {
@@ -653,7 +656,7 @@ partial class Doc {
 
   static void LogOn(ReportDocument report, List<ReportDocument> all, List<Source> sources, Dict logins, List<string> passwords) {
     if (sources.Count == 0 || sources.Any(s => (string)s.Connection["type"] == "xml"))
-      throw new Exception("Report có bảng dataset (XML), không có kết nối SQL/ODBC cho mọi bảng. Hãy dùng file XML, hoặc đổi kết nối ở tab Dữ liệu.");
+      throw new Exception(T("Report có bảng dataset (XML), không có kết nối SQL/ODBC cho mọi bảng. Hãy dùng file XML, hoặc đổi kết nối ở tab Dữ liệu.", "The report has dataset (XML) tables, so not every table has a SQL/ODBC connection. Use an XML file, or change the connection on the Data tab."));
     // Saved rows inside the report would be printed instead of the database's. Also clears parameters, so this comes first.
     if (report.HasSavedData) report.Refresh();
     foreach (var r in all) {

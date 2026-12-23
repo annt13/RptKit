@@ -5,6 +5,10 @@ import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { createPicker } from '../src/pick.mjs'
+import { setLang } from '../src/lang.mjs'
+
+// The messages checked below are the Vietnamese ones.
+setLang('vi')
 
 const dir = mkdtempSync(join(tmpdir(), 'rptpick-')), file = join(dir, 'sơ đồ dược.xsd')
 writeFileSync(file, '<x/>')

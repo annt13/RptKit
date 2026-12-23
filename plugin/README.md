@@ -1,131 +1,84 @@
-# RptKit: sửa file Crystal Reports trong Orca
+# RptKit: edit Crystal Reports files in Orca
 
-Mở và sửa file `.rpt` ngay trong tab editor của Orca; sửa hàng loạt nhiều file; cho AI sửa report qua MCP.
+[Tiếng Việt](README.vi.md)
 
-RptKit không phải sản phẩm của SAP và không liên kết với SAP. Crystal Reports là nhãn hiệu của SAP.
+Open and edit `.rpt` files in an Orca editor tab, change many files at once, and let an AI edit reports through MCP.
 
-**Cần có:** Windows và SAP Crystal Reports runtime for .NET Framework, bản 64-bit (13.0.4000).
+RptKit is not an SAP product and is not affiliated with SAP. Crystal Reports is a trademark of SAP.
 
-Trong các lệnh dưới đây, `<repo>` là thư mục bạn tải mã nguồn này về.
+**Requires:** Windows and the SAP Crystal Reports runtime for .NET Framework, 64-bit (13.0.4000).
 
-## Cài từ GitHub
+In the commands below, `<repo>` is the folder you downloaded the source code to.
+
+## Install from GitHub
 ```
 orca plugin install annt13/RptKit
 ```
-Orca in ra quyền plugin cần và lệnh kèm `--approve`. Đọc rồi chạy lệnh đó.
+Orca prints the access the plugin needs and a command with `--approve`. Read it, then run that command.
 
-## Cài từ mã nguồn
+## Install from source
+Build the interface and the host first (see below), then:
 ```
 orca plugin dev load <repo>\plugin
 ```
-Orca in ra quyền plugin cần và lệnh kèm `--approve`. Đọc rồi chạy lệnh đó.
 
-## Sửa giao diện
-Mã nguồn giao diện nằm ở `<repo>\ui` (React 19, shadcn/ui, Tailwind 4, Vite), **ngoài** thư mục plugin, vì Orca tính mọi file trong thư mục plugin vào giới hạn 50 MB (riêng `node_modules` đã vượt).
+## Building
+The interface source is in `<repo>\ui` (React 19, shadcn/ui, Tailwind 4, Vite), **outside** the plugin folder, because Orca counts every file of the plugin folder towards its 50 MB limit.
 ```
 cd <repo>\ui
-npm install          # lần đầu
-npm run dev          # build lại mỗi khi lưu file; Orca tự nạp lại, đóng rồi mở lại tab .rpt
-npm run build        # build một lần ra plugin\dist\main.js
-npm run typecheck    # kiểm tra kiểu, phải ra 0 lỗi
+npm install          # first time only
+npm run dev          # rebuild on every save; close and reopen the .rpt tab
+npm run build        # build once into plugin\dist\main.js
+npm run typecheck    # must report no errors
+powershell -File ..\plugin\host\build.ps1   # builds plugin\bin\rpt-host.exe
 ```
-- `src/core.ts`: trạng thái, vùng thiết kế (vẽ trực tiếp bằng DOM cho kéo thả nhanh) và mọi lệnh sửa. React vẽ lại khi `emit()`.
-- `src/components/Toolbar.tsx`, `StatusBar.tsx`, `Side.tsx`, `panels/*.tsx`: thanh công cụ, thanh trạng thái, hai cột bên và các tab. Quyết định giao diện: `../DESIGN.md`.
-- `src/components/ui/`: component shadcn/ui. `src/index.css`: màu shadcn lấy từ biến `--orca-*`, nên theo chế độ sáng/tối của Orca.
-- `src/lib/report.ts`: nói chuyện với worker. `src/lib/complete.ts`: gợi ý khi gõ công thức.
+Interface texts are in `ui/src/i18n/` (`vi.ts`, `en.ts`). Messages from the backend use `t(vi, en)` in `src/lang.mjs` and `T(vi, en)` in the host.
 
-## Cấu trúc
-- `dist/main.js`: giao diện đã build (React + shadcn/ui). **Đừng sửa tay**: mã nguồn ở `..\ui`, xem mục "Sửa giao diện"
-- `editor/main.ts`: chỉ một dòng import `dist/main.js`. Orca chỉ dựng trang editor quanh file `.ts`; trỏ thẳng `entry` vào file `.js` thì Orca hiện nó như văn bản
-- `src/worker.mjs`: chuyển lệnh giữa giao diện và Crystal
-- `src/host.mjs`: một tiến trình `rpt-host.exe`, dùng chung cho editor, sửa hàng loạt và MCP
-- `src/session.mjs`: mở report từ đường dẫn, sửa, kiểm tra và lưu an toàn (MCP, sửa hàng loạt)
-- `src/batch.mjs`, `src/batch-panel.mjs`: sửa nhiều file. `src/unsaved.mjs`: nhớ file nào đang có sửa chưa lưu trong editor
-- `mcp/`: MCP server
-- `src/backups.mjs`: sao lưu bản trước khi sửa vào `%LOCALAPPDATA%\OrcaCrystalReport\backups`
-- `host/RptHost.cs`: gọi Crystal SDK. `host/Data.cs`: lọc, sắp xếp, nhóm, tổng, parameter, schema, subreport. `host/Running.cs`: running total. `host/Page.cs`: thiết lập trang. `host/Source.cs`: kết nối SQL/ODBC và xem trước với dữ liệu thật. `host/Preview.cs`: xem trước, chạy ở tiến trình riêng. Build lại (biên dịch mọi `host/*.cs`): `powershell -File host\build.ps1`
-- `test/corpus.mjs`: chạy thử trên bản copy của report thật:
-  `node test/corpus.mjs ..\Report 200 0/4` (200 file, phần 1 trong 4 phần chạy song song)
-- `test/preview.mjs`: thử xem trước hàng loạt, cùng tham số như trên
-- `test/ui-basic.mjs`, `test/ui-batch12.mjs`, `test/ui-batch3.mjs`, `test/ui-batch4.mjs`, `test/ui-theme.mjs` (nút sáng/tối), `test/ui-panel.mjs` (hai cột bên): thử giao diện trong Edge headless, cách chạy xem `HANDOFF.md`
-- `test/batch3.mjs`: định dạng số/ngày, điều kiện, viền, section, đường kẻ/khung/ảnh, tạo/xóa công thức, cùng tham số như trên
-- `test/pick.mjs`: hộp thoại chọn file schema của Windows (hiện trên màn hình vài giây), không cần tham số
-- `test/batch4.mjs`: lọc, sắp xếp, nhóm, tổng, parameter, schema, subreport, cùng tham số như trên
-- Các bộ còn lại (running total, trang, nguồn dữ liệu, sửa nhiều file, MCP…): xem bảng trong `HANDOFF.md`
+## Pages and text
+- **Page setup** (Properties column with nothing selected): A4, A5, A3, Letter or a custom size; portrait or landscape; four margins in mm or cm. Objects wider than the printable width are reported, never moved or shrunk.
+- **Text rotation** 0°, 90°, 270° for text, fields and column headings.
+- **Column headings stay put** when you edit a field. To move a heading with its field, select both and drag.
 
-## Trang và chữ
-- **Thiết lập trang** (cột Thuộc tính khi chưa chọn gì): khổ A4, A5, A3, Letter hoặc tùy chỉnh (2–120 cm mỗi chiều); dọc/ngang; bốn lề theo mm hoặc cm. Đối tượng vượt chiều rộng in được thì được cảnh báo, không bị dời hay thu nhỏ.
-- **Xoay chữ** 0°, 90°, 270° cho text, field và tiêu đề cột, chọn nhiều được.
-- **Tiêu đề cột đứng yên** khi sửa field (Crystal vốn tự kéo tiêu đề theo). Muốn tiêu đề đi theo field thì chọn cả hai rồi kéo.
+## Preview
+- By default the report prints with **sample data** (1–200 rows) and record selection is ignored.
+- **XML file (real):** a file written by `DataSet.WriteXml`, with or without its schema; tables and columns match by name. **Report connection (real):** when every table is SQL/ODBC.
+- With real data, record selection, sorting and formulas apply as in the report. **Data & parameters** takes the file, user name, password and parameter values.
+- Passwords stay in memory only; real data is never written into the `.rpt`. A PDF is written only when you click Save PDF.
 
-## Xem trước
-- Mặc định in bằng **dữ liệu giả** (1–200 dòng), bỏ qua điều kiện lọc.
-- **File XML (thật)**: file do `DataSet.WriteXml` ghi ra, có hoặc không kèm schema. Bảng và cột khớp theo tên, gồm cả subreport. **Kết nối report (thật)**: khi mọi bảng là SQL/ODBC.
-- Với dữ liệu thật, điều kiện lọc, sắp xếp và công thức áp dụng nguyên như report; nút **Dữ liệu & tham số** nhập file, user/mật khẩu và giá trị parameter.
-- Mật khẩu chỉ nằm trong bộ nhớ; dữ liệu thật không bao giờ được ghi vào `.rpt`. PDF chỉ ghi ra đĩa khi bấm Lưu PDF.
+## Batch edit
+Click **Batch edit** on the toolbar, choose a folder and conditions, then the changes: find and replace text, change font or size, find and replace in formulas, change the schema file, or set properties by object name.
+- **Dry run** does everything except writing and lists what would change in each file.
+- **Apply** backs up every file first, reopens the new version to compare it, and skips files that changed after the dry run. A whole run can be **restored** byte for byte.
+- Backups are never deleted automatically.
 
-## Sửa nhiều file
-Nút **Sửa nhiều file** trên thanh công cụ: chọn thư mục (gồm thư mục con), mẫu tên và điều kiện (có chữ, dùng font, dùng field), rồi chọn thay đổi: tìm–thay chữ, đổi font/cỡ, tìm–thay trong công thức và điều kiện, đổi file schema, đặt thuộc tính theo tên đối tượng.
-- **Chạy thử** làm mọi bước trừ bước ghi và liệt kê từng file sẽ đổi gì. Danh sách dài chia trang 300 file, lọc theo tên và trạng thái; đang chạy thì form bị khóa.
-- **Đổi font, cỡ** chỉ đổi đoạn chữ dùng font cũ (đậm, nghiêng và đoạn khác giữ nguyên); để trống font cũ thì đổi cỡ mọi đoạn, chạy thử báo đối tượng nào đang trộn cỡ.
-- **Tìm–thay trong công thức** sửa công thức, điều kiện lọc, điều kiện ẩn, màu theo điều kiện, điều kiện running total. Chỗ khác có chữ cần tìm (sắp xếp, nhóm, điều kiện định dạng khác, SQL…) được liệt kê, không sửa.
-- **Áp dụng**: mỗi file được sao lưu trước; bản mới được mở lại để so rồi mới thay file cũ; file đã đổi sau khi chạy thử thì bỏ qua. **Khôi phục** cả lần sửa trả lại đúng từng byte, sau bước xem lần đó đã đổi gì và bao nhiêu file sẽ khôi phục.
-- **Bản sao lưu** không tự xóa; danh sách lần sửa trước ghi dung lượng và cho xóa từng lần (có hỏi lại).
-- File bị coi là đang sửa dở trong một tab đã mất (Orca đóng đột ngột) có nút **Bỏ khóa**, kèm cảnh báo: nếu tab còn mở, lần lưu của nó ghi đè kết quả.
-- **Đổi file schema**: `include`/`import` chỉ được trỏ tới file cùng thư mục hoặc thư mục con.
-
-## MCP cho AI sửa report
+## MCP
 ```
-claude mcp add --scope user crystal-reports -- node <repo>\plugin\mcp\server.mjs --root <thư mục report>
+claude mcp add --scope user crystal-reports -- node <repo>\plugin\mcp\server.mjs --root <report folder>
 ```
-Hoặc trong `.mcp.json`: `{ "mcpServers": { "crystal-reports": { "command": "node", "args": ["<repo>\\plugin\\mcp\\server.mjs", "--root", "<thư mục report>"] } } }`
-- Người dùng tự đăng ký; plugin không sửa cấu hình. Cần build host trước. Thư mục lớn chạy thử lâu: tăng `MCP_TOOL_TIMEOUT` (mili giây).
-- 13 công cụ: liệt kê, mở, đọc, tìm, sửa (một lần gọi là một bước hoàn tác), kiểm tra công thức, hoàn tác/làm lại, xem trước một trang, lưu, đóng, chạy thử/áp dụng/khôi phục hàng loạt. Sửa được cả thiết lập trang, xoay chữ và running total.
-- Chỉ đụng file trong các thư mục `--root`. Sửa nằm trong bộ nhớ tới khi lưu.
-- **Không có**: đổi kết nối database, xem trước bằng dữ liệu thật, tên server/DSN/chuỗi kết nối/database/user, tên máy in, đường dẫn đầy đủ của schema, giá trị mặc định của parameter. Op mang mật khẩu bị từ chối.
+Or in `.mcp.json`: `{ "mcpServers": { "crystal-reports": { "command": "node", "args": ["<repo>\\plugin\\mcp\\server.mjs", "--root", "<report folder>"] } } }`
+- Messages are in English; add `--lang vi` or set `RPTKIT_LANG=vi` for Vietnamese.
+- You register the server yourself; the plugin does not change your settings. The host must be built.
+- 13 tools: list, open, read, find, edit, check a formula, undo/redo, preview a page, save, close, and batch dry run/apply/restore.
+- Only files under the `--root` folders are touched. Edits stay in memory until saved.
+- Not available: changing database connections, previewing with real data, server names, connection strings, user names, printer names, full schema paths and parameter defaults.
 
-## Hai cột bên
-- Cột trái: Field, Đối tượng, Công thức. Cột phải: Thuộc tính, Dữ liệu (thêm Sao lưu khi bấm nút đồng hồ trên thanh công cụ).
-- Đóng/mở: nút ở hai đầu thanh công cụ, hoặc Ctrl+Shift+\ (cột Field) và Ctrl+\ (cột Thuộc tính).
-- Đổi độ rộng: kéo mép cột; bấm đúp mép để về cỡ gốc; kéo sát vào để đóng. Cột Field từ 200px, cột Thuộc tính từ 264px, tối đa 640px, và trang luôn còn ít nhất 240px.
-- Đổi chỗ hai cột: nút mũi tên hai chiều ở thanh công cụ.
-- Lựa chọn được nhớ cho lần mở sau. Tab hẹp dưới 768px thì cột nằm đè lên trang, mỗi lần một cột.
+## Backups
+Kept in `%LOCALAPPDATA%\OrcaCrystalReport\backups`: the first version of each report and the 9 latest.
 
-## Tiện ích trên thanh công cụ
-- Chép, Dán (vào section đang chọn, không thì về section cũ), Vừa chiều rộng trang, bảng Phím tắt, chuyển sáng/tối (chỉ đổi trong editor, nhớ cho lần sau).
-
-## Tab Dữ liệu
-- **Điều kiện lọc**: lọc dòng và lọc nhóm, có kiểm tra cú pháp. Xem trước bỏ qua điều kiện lọc, vì dữ liệu giả không khớp.
-- **Sắp xếp**: thêm, bỏ, đổi chiều, đổi thứ tự.
-- **Running total**: tạo, sửa, xóa; Sum, Count, đếm không trùng, trung bình, lớn nhất, nhỏ nhất; tính mọi dòng, khi field đổi, khi đổi nhóm hoặc theo công thức; đặt lại tương tự. **Đặt lên trang** tạo ô chữ `{#tên}`; **Đặt dạng field** tạo công thức `rt_tên` trả về running total rồi đặt field của nó, để định dạng số/ngày được.
-- **Nhóm**: thêm, xóa, đổi field, đổi thứ tự lồng nhau, chiều sắp xếp; nhóm ngày theo tuần, tháng, quý, năm…
-- **Tổng cộng**: Sum, Count… ở cuối nhóm hoặc cuối báo cáo, đặt thẳng cột với field chi tiết.
-- **Parameter**: tạo, sửa lời nhắc, kiểu, danh sách chọn sẵn; xóa parameter không còn dùng.
-- **Nguồn dữ liệu**: xem bảng và kết nối; đổi file schema XSD/XML bằng **Chọn file…** hoặc dán đường dẫn (cũng là cách nhận cột mới); chuyển sang hoặc đổi kết nối SQL/ODBC (DSN, chuỗi kết nối, OLE DB; đăng nhập Windows; cả nhóm hoặc một bảng). Plugin mở kết nối và so tên, kiểu cột trước khi đổi; thiếu thì từ chối kèm danh sách.
-- **Subreport**: mở từ danh sách, hoặc bấm đúp vào subreport trên trang; sửa như report thường.
-
-Đổi nhóm, tổng, parameter và schema mất khoảng một giây: host lưu thử rồi mở lại để chắc Crystal giữ được thay đổi, nếu không thì trả report về như cũ và báo lý do.
-
-## Giới hạn do Crystal SDK
-- Không xóa được subreport (SDK bị sập); dùng Ẩn thay thế.
-- Field có công thức không biên dịch được trên máy này (thiếu field, thiếu UFL barcode) bị khóa, vì Crystal không lưu được thay đổi ở đó.
-- Ô chữ running total, hình, subreport, cross-tab chỉ di chuyển trong section của nó.
-- Crystal không lưu được field object running total mới, nên "Đặt lên trang" là ô chữ (không định dạng số được); dùng "Đặt dạng field" khi cần định dạng. Không đổi tên được running total; xóa bị từ chối khi còn chỗ dùng, hoặc khi nhóm đang xóa được nó dùng.
-- SDK không trả dữ liệu ảnh nhúng: khi sửa chỉ thấy ô giữ chỗ, ảnh thật hiện ở Xem trước. Ảnh vừa chèn trong phiên thì hiện ngay.
-- Không đổi tên được công thức (SDK cấm). Tạo công thức mới rồi xóa công thức cũ.
-- Chỉ xóa được công thức không còn dùng ở đâu. Công thức đang lỗi cú pháp phải sửa trước khi xóa, vì Crystal xóa chúng không ổn định.
-- Màu chữ theo điều kiện chỉ dùng cho field: trên text, Crystal bỏ đi khi lưu.
-- Chỉ xóa được section trống, và mỗi vùng phải còn ít nhất một section.
-- SDK làm mất tùy chọn in của các section khác sau khi gỡ một section; host áp lại chúng ngay sau đó.
-- Không xóa được nhóm, đổi được schema… khi việc đó làm hỏng công thức (ví dụ `Sum({x}, {nhóm})`). Sửa công thức trước.
-- Không xóa được nhóm có subreport ở vùng đầu/cuối nhóm (SDK sập khi gỡ subreport).
-- Không đổi tên được parameter. Khoảng giá trị chọn sẵn, nhóm theo khoảng tự đặt: chỉ xem, sửa bằng Designer.
-- Đổi schema cần file có thật trên máy này và đủ các cột đang dùng (chuyển từ SQL/ODBC về XML cần đủ mọi cột). Sửa hàng loạt và MCP không đổi schema của report đang dùng kết nối database.
-- Chưa thử với SQL Server thật: OLE DB và ODBC mới thử qua Access. Khi chỉ đổi server, database hay đăng nhập, bảng giữ nguyên database và schema đã ghi trong report (database trùng tên cũ thì đổi theo); Access và Excel không có schema nên dùng tên bảng. Quy tắc này mới được thử riêng, chưa chạy trên SQL Server. Bảng là câu lệnh SQL hay stored procedure thì không đổi kết nối được. Chuỗi kết nối chứa UID/PWD bị từ chối vì được lưu trong report.
-- Thiết lập trang không đổi được trong subreport. Đổi khổ có sẵn hoặc hướng giấy làm Crystal bỏ máy in đã nhớ (hoàn tác lấy lại được). Khổ do driver máy in quy định có thể khác giữa các máy.
-- Một số tiêu đề cột cũ Crystal từ chối mọi thay đổi ("The report field type is not valid").
-- Lần lưu đầu sau khi sửa field chậm thêm khoảng 0,5 giây (một lần mỗi report), các lần sau thêm 30–100 ms: đó là phần giữ tiêu đề cột.
-- Khi lưu, Crystal có thể nới section cho vừa viền mới thêm, chỉ thấy sau khi mở lại. Field vừa thêm được Crystal điền định dạng mặc định lúc lưu.
-- Hoàn tác việc thêm đối tượng, chèn ảnh, chuyển section có thể để section cao hơn trước. Gặp ở một report (`rpt_ds_cls_bs_th.rpt`): hoàn tác xóa field rồi lưu, một section cao từ 332 lên 675 twip và đường kẻ trong đó dài ra.
-- Sửa nhiều file: khoảng 0,3–1 giây mỗi file; tìm–thay không khớp chữ mã TCVN3/VNI; công thức vốn đã lỗi không sửa được; MCP chưa chép/dán giữa report.
-- Sắp xếp dòng theo chính field nhóm không hiện trong danh sách và được giữ nguyên: nó không có tác dụng, mà SDK sửa nhầm sang nhóm.
+## Limitations of the Crystal SDK
+- Subreports cannot be deleted (the SDK crashes); suppress them instead.
+- A field whose formula does not compile on this machine (missing field or barcode UFL) is locked, because Crystal cannot save changes there.
+- Running total text objects, pictures, subreports and cross-tabs can only move within their section.
+- "Place on page" for a running total makes a text object, which takes no number format; use "Place as field" when you need one. A running total cannot be renamed, or deleted while it is used.
+- Embedded pictures show as placeholders while editing; the real picture shows in the preview.
+- Formulas and parameters cannot be renamed. Only unused formulas can be deleted.
+- Conditional font colour works on fields only.
+- Only empty sections can be deleted, and each area keeps at least one.
+- A group cannot be deleted when that would break a formula, or when its header or footer holds a subreport.
+- Preset value ranges and custom-range groups are read only.
+- Changing the schema needs a file on this machine with every column in use. Batch edit and MCP do not change the schema of a report that uses a database connection.
+- Changing connections has not been tried against a real SQL Server. Command and stored procedure tables cannot be reconnected. Connection strings with UID/PWD are refused because they would be stored in the report.
+- Page setup cannot be changed in a subreport. Changing the paper or orientation makes Crystal forget the saved printer (undo brings it back).
+- Some old column headings refuse every change ("The report field type is not valid").
+- Saving may make a section slightly taller to fit a new border, and undoing some changes can leave a section taller than before.
+- Batch find and replace does not match text in TCVN3 or VNI encodings.

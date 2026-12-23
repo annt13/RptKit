@@ -3,6 +3,7 @@ import { useEffect, useRef, useState } from 'react'
 import { SlidersHorizontal } from 'lucide-react'
 import { Popover } from 'radix-ui'
 import * as core from '@/core'
+import { t } from '@/i18n'
 import { report, state } from '@/core'
 import { toBase64, type PrintInfo, type PrintParam, type RealRequest } from '@/lib/report'
 import { Note, Row } from '@/components/common'
@@ -24,10 +25,10 @@ export function RealData({ source }: { source: 'xml' | 'db' }) {
   return (
     <Popover.Root open={open} onOpenChange={(v) => { state.ask = v ? source : null; core.emit() }}>
       <Popover.Trigger asChild>
-        <Button variant="outline" size="xs" aria-label="Dữ liệu và tham số" title="Dữ liệu và tham số"><SlidersHorizontal /><span className="max-md:hidden">Dữ liệu & tham số</span></Button>
+        <Button variant="outline" size="xs" aria-label={t().real.settings} title={t().real.settings}><SlidersHorizontal /><span className="max-md:hidden">{t().real.settingsShort}</span></Button>
       </Popover.Trigger>
       <Popover.Portal>
-        <Popover.Content align="start" sideOffset={6} collisionPadding={8} aria-label="Xem trước với dữ liệu thật"
+        <Popover.Content align="start" sideOffset={6} collisionPadding={8} aria-label={t().real.popover}
           onInteractOutside={(e) => e.preventDefault()}
           className="z-50 flex max-h-(--radix-popover-content-available-height) w-90 flex-col gap-2 overflow-auto rounded-lg border bg-popover p-3 text-xs text-popover-foreground shadow-md outline-none">
           <Form source={source} />
@@ -41,7 +42,8 @@ const keyOf = (p: PrintParam) => `${p.sub ?? ''}\u0000${p.name}`
 
 function Form({ source }: { source: 'xml' | 'db' }) {
   const [info, setInfo] = useState<PrintInfo | null>(null)
-  const [error, setError] = useState('')
+  // From the worker as it is, or one of the editor's own messages, read when shown.
+  const [error, setError] = useState<string | { text: () => string }>('')
   const [busy, setBusy] = useState(false)
   const [picked, setPicked] = useState(typed.picked?.name ?? '')
   const picker = useRef<HTMLInputElement>(null)
@@ -54,7 +56,7 @@ function Form({ source }: { source: 'xml' | 'db' }) {
 
   const pick = async (file: File) => {
     setError('')
-    if (file.size > PICK_LIMIT) return setError(`File lớn hơn ${PICK_LIMIT / 1024 / 1024} MB. Hãy dán đường dẫn đầy đủ của file vào ô phía trên.`)
+    if (file.size > PICK_LIMIT) return setError({ text: () => t().real.tooBig(PICK_LIMIT / 1024 / 1024) })
     typed.picked = { name: file.name, data: toBase64(new Uint8Array(await file.arrayBuffer())) }
     typed.file = ''
     setPicked(file.name)
@@ -75,7 +77,7 @@ function Form({ source }: { source: 'xml' | 'db' }) {
     if (source === 'xml') {
       if (typed.file.trim()) request.file = typed.file
       else if (typed.picked) { request.data = typed.picked.data; request.file = typed.picked.name }
-      else return setError('Hãy dán đường dẫn file XML hoặc bấm Chọn file.')
+      else return setError({ text: () => t().real.needFile })
     } else request.logins = info.connections.map((c) => ({ key: c.key, user: logins.current.get(c.key)?.user ?? c.user, password: logins.current.get(c.key)?.password ?? '' }))
     setBusy(true)
     try { await core.openReal(request) } catch (e) { setError((e as Error).message) } finally { setBusy(false) }
@@ -84,41 +86,39 @@ function Form({ source }: { source: 'xml' | 'db' }) {
   const enter = (e: React.KeyboardEvent) => { if (e.key === 'Enter') { e.preventDefault(); void show() } }
   return (
     <>
-      <h3 className="font-semibold">{source === 'xml' ? 'Dữ liệu thật từ file XML' : 'Dữ liệu thật từ kết nối của report'}</h3>
+      <h3 className="font-semibold">{source === 'xml' ? t().real.fromXml : t().real.fromDb}</h3>
       {source === 'xml' ? (
         <>
-          <Note>File do DataSet.WriteXml ghi ra (nên kèm schema). Dữ liệu chỉ ở trên máy này và bị xóa khi đóng xem trước.</Note>
-          <Input aria-label="Đường dẫn file dữ liệu" placeholder="D:\DuLieu\BaoCao.xml" defaultValue={typed.file} spellCheck={false} className="font-mono"
+          <Note>{t().real.xmlNote}</Note>
+          <Input aria-label={t().real.pathLabel} placeholder={t().real.pathExample} defaultValue={typed.file} spellCheck={false} className="font-mono"
             onInput={(e) => { typed.file = e.currentTarget.value }} onKeyDown={enter} />
           <div className="flex items-center gap-2">
-            <Button variant="outline" size="xs" onClick={() => picker.current?.click()}>Chọn file…</Button>
-            <span className="min-w-0 truncate text-muted-foreground" title={picked}>{picked && !typed.file ? picked : 'hoặc dán đường dẫn ở trên'}</span>
+            <Button variant="outline" size="xs" onClick={() => picker.current?.click()}>{t().common.chooseFile}</Button>
+            <span className="min-w-0 truncate text-muted-foreground" title={picked}>{picked && !typed.file ? picked : t().real.orPaste}</span>
           </div>
           <input ref={picker} type="file" accept=".xml" hidden onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ''; if (f) void pick(f) }} />
         </>
       ) : info?.connections.map((c) => (
         <div key={c.key} className="flex flex-col gap-1.5 rounded-md border p-2">
           <div className="truncate font-mono" title={`${c.server}${c.database ? ` · ${c.database}` : ''}`}>{c.server}{c.database && ` · ${c.database}`}</div>
-          {c.windows ? <Note>Đăng nhập bằng tài khoản Windows.</Note> : (
+          {c.windows ? <Note>{t().real.windowsLogin}</Note> : (
             <>
               <Row label="User"><Input aria-label="User" defaultValue={logins.current.get(c.key)?.user ?? c.user} autoComplete="off" onKeyDown={enter}
                 onInput={(e) => { logins.current.set(c.key, { password: logins.current.get(c.key)?.password ?? '', user: e.currentTarget.value }) }} /></Row>
-              <Row label="Mật khẩu"><Input aria-label="Mật khẩu" type="password" autoComplete="off" placeholder={c.remembered ? 'đã nhớ trong phiên này' : ''} onKeyDown={enter}
+              <Row label={t().real.password}><Input aria-label={t().real.password} type="password" autoComplete="off" placeholder={c.remembered ? t().real.remembered : ''} onKeyDown={enter}
                 onInput={(e) => { logins.current.set(c.key, { user: logins.current.get(c.key)?.user ?? c.user, password: e.currentTarget.value }) }} /></Row>
             </>
           )}
         </div>
       ))}
-      {!info && !error && <Note>Đang đọc tham số của report…</Note>}
-      {info && info.params.length > 0 && <h4 className="border-t pt-2 font-semibold">Tham số</h4>}
+      {!info && !error && <Note>{t().real.readingParams}</Note>}
+      {info && info.params.length > 0 && <h4 className="border-t pt-2 font-semibold">{t().real.params}</h4>}
       {info?.params.map((p) => <ParamInput key={keyOf(p)} p={p} onEnter={enter} />)}
-      {error && <div role="alert" className="err max-h-40 shrink-0 overflow-auto whitespace-pre-wrap text-destructive">{error}</div>}
-      <Button aria-label="Xem với dữ liệu thật" disabled={!info || busy} onClick={() => void show()}>{busy ? 'Đang tạo…' : 'Xem'}</Button>
+      {error && <div role="alert" className="err max-h-40 shrink-0 overflow-auto whitespace-pre-wrap text-destructive">{typeof error === 'string' ? error : error.text()}</div>}
+      <Button aria-label={t().real.showLabel} disabled={!info || busy} onClick={() => void show()}>{busy ? t().real.making : t().real.show}</Button>
     </>
   )
 }
-
-const TYPES = { String: 'chữ', Number: 'số', Currency: 'tiền', Boolean: 'đúng/sai', Date: 'ngày, 31/12/2024', DateTime: 'ngày giờ', Time: 'giờ, 13:30' }
 
 function ParamInput({ p, onEnter }: { p: PrintParam; onEnter: (e: React.KeyboardEvent) => void }) {
   const key = keyOf(p)
@@ -127,17 +127,17 @@ function ParamInput({ p, onEnter }: { p: PrintParam; onEnter: (e: React.Keyboard
   const entry = typed.params.get(key)!
   const list = p.values.length ? `values-${key}` : undefined
   const label = `${p.prompt || p.name}${p.sub ? ` (${p.sub})` : ''}`
-  const input = (field: 'v' | 'from' | 'to', name: string) => <Input aria-label={name} list={list} defaultValue={entry[field] ?? ''} placeholder={TYPES[p.kind]} onInput={(e) => { entry[field] = e.currentTarget.value }} onKeyDown={onEnter} />
+  const input = (field: 'v' | 'from' | 'to', name: string) => <Input aria-label={name} list={list} defaultValue={entry[field] ?? ''} placeholder={t().real.types[p.kind]} onInput={(e) => { entry[field] = e.currentTarget.value }} onKeyDown={onEnter} />
   return (
     <div className="flex flex-col gap-1">
-      <span className="text-muted-foreground">{label}{p.optional ? ' (không bắt buộc)' : ''}</span>
+      <span className="text-muted-foreground">{label}{p.optional ? ` (${t().real.optional})` : ''}</span>
       {list && <datalist id={list}>{p.values.map((x) => <option key={x.v} value={x.v}>{x.d}</option>)}</datalist>}
       {p.range === 'RangeValue' ? (
-        <div className="flex gap-1">{input('from', `${label} từ`)}{input('to', `${label} đến`)}</div>
+        <div className="flex gap-1">{input('from', t().real.from(label))}{input('to', t().real.to(label))}</div>
       ) : p.kind === 'Boolean' ? (
-        <NativeSelect aria-label={label} defaultValue={entry.v} onChange={(e) => { entry.v = e.target.value }}><option value="true">Đúng</option><option value="false">Sai</option></NativeSelect>
+        <NativeSelect aria-label={label} defaultValue={entry.v} onChange={(e) => { entry.v = e.target.value }}><option value="true">{t().real.yes}</option><option value="false">{t().real.no}</option></NativeSelect>
       ) : p.multi ? (
-        <Textarea aria-label={label} placeholder={`Mỗi dòng một giá trị (${TYPES[p.kind]})`} defaultValue={entry.v} onInput={(e) => { entry.v = e.currentTarget.value }} />
+        <Textarea aria-label={label} placeholder={t().real.perLine(t().real.types[p.kind])} defaultValue={entry.v} onInput={(e) => { entry.v = e.currentTarget.value }} />
       ) : input('v', label)}
     </div>
   )

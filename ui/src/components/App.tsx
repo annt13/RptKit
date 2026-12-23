@@ -2,6 +2,7 @@ import type * as React from 'react'
 import { FileX2 } from 'lucide-react'
 import * as core from '@/core'
 import { state, view } from '@/core'
+import { t } from '@/i18n'
 import { Btn, useEditor } from '@/components/common'
 import { Toolbar, Toast } from '@/components/Toolbar'
 import { StatusBar } from '@/components/StatusBar'
@@ -28,9 +29,9 @@ function Waiting() {
     <div className="absolute inset-0 grid place-items-center overflow-auto bg-muted p-6">
       <div className="err flex max-w-sm flex-col items-center gap-2 text-center">
         <FileX2 className="size-6 text-muted-foreground" />
-        <b className="text-sm font-semibold">Không mở được report này</b>
+        <b className="text-sm font-semibold">{t().app.openFailed}</b>
         <p className="break-words whitespace-pre-wrap text-muted-foreground">{state.failed}</p>
-        <Btn label="Thử lại" variant="default" className="mt-2" onClick={core.openAgain} />
+        <Btn label={t().app.retry} variant="default" className="mt-2" onClick={core.openAgain} />
       </div>
     </div>
   )

@@ -3,6 +3,7 @@ import { useLayoutEffect, useRef } from 'react'
 import * as core from '@/core'
 import { state, selected, type PanelId } from '@/core'
 import { cn } from '@/lib/utils'
+import { t } from '@/i18n'
 import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { PropsPanel } from '@/components/panels/Props'
 import { BackupsPanel, FieldsPanel, FormulasPanel, ObjectsPanel, PreviewPanel } from '@/components/panels/Lists'
@@ -46,7 +47,7 @@ function Resizer({ id, right, label }: { id: PanelId; right: boolean; label: str
   return (
     <div role="separator" aria-orientation="vertical" aria-label={label} tabIndex={0} data-resizer={id}
       aria-valuenow={width} aria-valuemin={core.PANEL[id].min} aria-valuemax={core.PANEL.max}
-      title="Kéo để đổi độ rộng · bấm đúp về cỡ gốc"
+      title={t().side.resize}
       className={cn('absolute inset-y-0 z-10 w-1.5 cursor-col-resize touch-none border-l-2 border-transparent outline-none transition-colors hover:border-ring focus-visible:border-ring active:border-ring',
         // Always just right of the border, where neither side has its scrollbar.
         right ? 'left-0' : '-right-1.5')}
@@ -81,12 +82,12 @@ function Panel({ id, label, resize, tabs, bodyId, children }: { id: PanelId; lab
   )
 }
 
-const LISTS = [['fields', 'Field'], ['objects', 'Đối tượng'], ['formulas', 'Công thức']] as const
 export function ListPanel() {
+  const lists = [['fields', t().side.fields], ['objects', t().side.objects], ['formulas', t().side.formulas]] as const
   return (
-    <Panel id="list" bodyId="list-body" label="Field, đối tượng, công thức" resize="Độ rộng cột Field" tabs={
+    <Panel id="list" bodyId="list-body" label={t().side.lists} resize={t().side.listWidth} tabs={
       <Tabs value={state.list} onValueChange={(v) => core.setList(v as core.ListTab)}>
-        <TabsList id="list-tabs">{LISTS.map(([id, text]) => <TabsTrigger key={id} value={id}>{text}</TabsTrigger>)}</TabsList>
+        <TabsList id="list-tabs">{lists.map(([id, text]) => <TabsTrigger key={id} value={id}>{text}</TabsTrigger>)}</TabsList>
       </Tabs>
     }>
       {state.list === 'fields' ? <FieldsPanel /> : state.list === 'objects' ? <ObjectsPanel /> : <FormulasPanel />}
@@ -94,16 +95,16 @@ export function ListPanel() {
   )
 }
 
-const DETAILS = [['props', 'Thuộc tính'], ['data', 'Dữ liệu'], ['backups', 'Sao lưu']] as const
 export function DetailPanel() {
   const { tab, preview, model } = state
+  const details = [['props', t().side.props], ['data', t().side.data], ['backups', t().side.backups]] as const
   return (
-    <Panel id="detail" bodyId="body" label="Thuộc tính, dữ liệu" resize="Độ rộng cột Thuộc tính" tabs={preview
-      ? <div id="tabs" className="flex h-9 items-center font-semibold">Xem trước</div>
+    <Panel id="detail" bodyId="body" label={t().side.details} resize={t().side.detailWidth} tabs={preview
+      ? <div id="tabs" className="flex h-9 items-center font-semibold">{t().side.preview}</div>
       : (
         <Tabs value={tab} onValueChange={(v) => core.setTab(v as core.Tab)}>
           {/* Backups are asked for on the toolbar; their tab shows only while they do. */}
-          <TabsList id="tabs">{DETAILS.filter(([id]) => id !== 'backups' || tab === id).map(([id, text]) => <TabsTrigger key={id} value={id}>{text}</TabsTrigger>)}</TabsList>
+          <TabsList id="tabs">{details.filter(([id]) => id !== 'backups' || tab === id).map(([id, text]) => <TabsTrigger key={id} value={id}>{text}</TabsTrigger>)}</TabsList>
         </Tabs>
       )}>
       {preview ? <PreviewPanel />

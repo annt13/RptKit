@@ -5,6 +5,7 @@ import { readdir } from 'node:fs/promises'
 import { homedir } from 'node:os'
 import { dirname, resolve } from 'node:path'
 import { createBatch } from './batch.mjs'
+import { t } from './lang.mjs'
 import { createPicker } from './pick.mjs'
 
 const ANSWER = 500_000 // characters of rows in one answer; Orca takes at most 1 MiB
@@ -12,12 +13,12 @@ const ANSWER = 500_000 // characters of rows in one answer; Orca takes at most 1
 async function browse(path) {
   if (!path) {
     const drives = [...'CDEFGHIJKLMNOPQRSTUVWXYZ'].map((c) => `${c}:\\`).filter(existsSync)
-    return { path: '', parent: null, folders: [{ name: 'Thư mục của tôi', path: homedir() }, ...drives.map((d) => ({ name: d, path: d }))], reports: 0 }
+    return { path: '', parent: null, folders: [{ name: t('Thư mục của tôi', 'My folder'), path: homedir() }, ...drives.map((d) => ({ name: d, path: d }))], reports: 0 }
   }
   const full = resolve(path)
   let entries
   try { entries = await readdir(full, { withFileTypes: true }) } catch (e) {
-    throw new Error(e.code === 'ENOENT' ? 'Không tìm thấy thư mục này.' : `Không đọc được thư mục: ${e.code ?? e.message}`)
+    throw new Error(e.code === 'ENOENT' ? t('Không tìm thấy thư mục này.', 'Folder not found.') : t(`Không đọc được thư mục: ${e.code ?? e.message}`, `Could not read the folder: ${e.code ?? e.message}`))
   }
   const folders = entries.filter((e) => e.isDirectory() && !e.name.startsWith('.') && !e.name.startsWith('$')).map((e) => ({ name: e.name, path: resolve(full, e.name) }))
   return {
@@ -36,7 +37,7 @@ export function createBatchPanel(log) {
   let next = 0
 
   function start(kind, work) {
-    if (job?.running) throw new Error('Đang chạy một lần sửa khác. Hãy đợi hoặc bấm Hủy.')
+    if (job?.running) throw new Error(t('Đang chạy một lần sửa khác. Hãy đợi hoặc bấm Hủy.', 'Another batch run is in progress. Wait for it or click Cancel.'))
     const mine = { id: ++next, kind, running: true, total: 0, rows: [], stop: new AbortController() }
     job = mine
     const options = {
@@ -62,7 +63,7 @@ export function createBatchPanel(log) {
     pick: ({ near }) => picker.start(near),
     picked: ({ pick }) => picker.wait(pick),
     dry: ({ folder, pattern, recursive, condition, changes }) => {
-      if (!folder) throw new Error('Hãy chọn thư mục.')
+      if (!folder) throw new Error(t('Hãy chọn thư mục.', 'Choose a folder.'))
       plan = null
       return start('dry', async (options) => {
         const made = await batch.dryRun({ folder: resolve(folder), pattern, recursive, condition, changes }, options)
@@ -73,11 +74,11 @@ export function createBatchPanel(log) {
       })
     },
     apply: ({ job: from, without = [] }) => {
-      if (!plan || plan.job !== from) throw new Error('Kết quả chạy thử đã cũ. Hãy chạy thử lại.')
+      if (!plan || plan.job !== from) throw new Error(t('Kết quả chạy thử đã cũ. Hãy chạy thử lại.', 'The dry run is out of date. Run it again.'))
       const left = new Set(plan.listed.filter((r) => without.includes(r.i)).map((r) => r.path))
       const made = plan
       const only = made.rows.filter((r) => r.status === 'change' && !left.has(r.path)).map((r) => r.path)
-      if (!only.length) throw new Error('Không có file nào để sửa.')
+      if (!only.length) throw new Error(t('Không có file nào để sửa.', 'There are no files to change.'))
       const answer = start('apply', (options) => batch.apply(made, { ...options, only }))
       plan = null // a dry run is applied once: the files are different afterwards
       return answer
@@ -86,13 +87,13 @@ export function createBatchPanel(log) {
     check: ({ batchId }) => start('check', (options) => batch.restore(batchId, { ...options, dry: true })),
     restore: ({ batchId }) => start('restore', (options) => batch.restore(batchId, options)),
     forget: async ({ batchId }) => {
-      if (job?.running) throw new Error('Đang chạy một lần sửa. Hãy đợi xong rồi xóa bản sao lưu.')
+      if (job?.running) throw new Error(t('Đang chạy một lần sửa. Hãy đợi xong rồi xóa bản sao lưu.', 'A batch run is in progress. Wait for it to finish, then delete the backup.'))
       await batch.forget(batchId)
       return {}
     },
     release: async ({ job: id, i }) => {
       const row = job?.id === id && !job.running ? job.rows[i] : null
-      if (!row?.held) throw new Error('Kết quả này đã cũ. Hãy chạy lại.')
+      if (!row?.held) throw new Error(t('Kết quả này đã cũ. Hãy chạy lại.', 'This result is out of date. Run it again.'))
       await batch.release(row.path)
       row.held = false
       return {}

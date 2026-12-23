@@ -5,6 +5,7 @@ import { readFile, rm, writeFile } from 'node:fs/promises'
 import { basename, extname } from 'node:path'
 import { defaultBackupRoot, createBackups } from '../src/backups.mjs'
 import { createBatch, listFiles } from '../src/batch.mjs'
+import { t } from '../src/lang.mjs'
 import { Session, ask, createWorkspace, hideSources } from '../src/session.mjs'
 import { createUnsaved } from '../src/unsaved.mjs'
 import { OPS, findSecret, opSchema } from './ops.mjs'
@@ -91,13 +92,13 @@ export async function createTools(roots, log) {
     root: backupRoot,
     async allow(path) {
       const real = await roots.resolve(path)
-      if (dirtyPaths().has(real.toLowerCase())) throw new Error('Đang mở trong phiên này và có sửa chưa lưu: hãy save_report hoặc close_report trước.')
+      if (dirtyPaths().has(real.toLowerCase())) throw new Error(t('Đang mở trong phiên này và có sửa chưa lưu: hãy save_report hoặc close_report trước.', 'Open in this session with unsaved changes: call save_report or close_report first.'))
     }
   })
 
   function get(id) {
     const report = reports.get(id)
-    if (!report) throw new Error(`Không có report "${id}" đang mở. Dùng open_report.`)
+    if (!report) throw new Error(t(`Không có report "${id}" đang mở. Dùng open_report.`, `No report "${id}" is open. Use open_report.`))
     return report
   }
   async function drop(id) {
@@ -109,11 +110,12 @@ export async function createTools(roots, log) {
   /** A schema path goes to Crystal as a full path, checked like any other file. */
   async function schemaPath(path) {
     const real = await roots.resolve(path)
-    if (!['.xsd', '.xml'].includes(extname(real).toLowerCase())) throw new Error('File schema phải là .xsd hoặc .xml.')
+    if (!['.xsd', '.xml'].includes(extname(real).toLowerCase())) throw new Error(t('File schema phải là .xsd hoặc .xml.', 'The schema file must be .xsd or .xml.'))
     return real
   }
+  const noSecrets = () => t('Không nhận mật khẩu hay chuỗi kết nối qua MCP. Hãy đổi kết nối trực tiếp trong editor hoặc Crystal Designer.', 'Passwords and connection strings are not accepted over MCP. Change the connection in the editor or in Crystal Designer.')
   async function checkChanges(changes) {
-    if (findSecret(changes)) throw new Error('Không nhận mật khẩu hay chuỗi kết nối qua MCP. Hãy đổi kết nối trực tiếp trong editor hoặc Crystal Designer.')
+    if (findSecret(changes)) throw new Error(noSecrets())
     for (const c of changes) if (c.type === 'schema') c.path = await schemaPath(c.path)
     return changes
   }
@@ -156,11 +158,11 @@ export async function createTools(roots, log) {
       inputSchema: schema({ path: str('.rpt file inside an allowed folder') }, ['path']),
       async run({ path }) {
         const real = await roots.resolve(path)
-        if (extname(real).toLowerCase() !== '.rpt') throw new Error('Chỉ mở được file .rpt.')
+        if (extname(real).toLowerCase() !== '.rpt') throw new Error(t('Chỉ mở được file .rpt.', 'Only .rpt files can be opened.'))
         let id = [...reports].find(([, r]) => r.session.path === real)?.[0]
         if (id && reports.get(id).session.dead) { await drop(id); id = undefined }
         if (!id) {
-          if (reports.size >= MAX_OPEN) throw new Error(`Đang mở ${MAX_OPEN} report. Hãy close_report bớt.`)
+          if (reports.size >= MAX_OPEN) throw new Error(t(`Đang mở ${MAX_OPEN} report. Hãy close_report bớt.`, `${MAX_OPEN} reports are open. Call close_report on one of them.`))
           const host = workspace.host()
           try {
             const session = await Session.open(real, { host, workspace, backups })
@@ -168,7 +170,7 @@ export async function createTools(roots, log) {
             reports.set(id, { session, host, dirty: false, canUndo: false, canRedo: false })
           } catch (e) {
             await host.stop()
-            throw new Error(`Không mở được report: ${e.message}`)
+            throw new Error(t(`Không mở được report: ${e.message}`, `Could not open the report: ${e.message}`))
           }
         }
         const report = get(id)
@@ -189,12 +191,12 @@ export async function createTools(roots, log) {
         if (part === 'data') return safeData(model.data)
         let items = model[part]
         if (section) {
-          if (part !== 'objects') throw new Error('"section" chỉ dùng với part="objects".')
+          if (part !== 'objects') throw new Error(t('"section" chỉ dùng với part="objects".', '"section" is only used with part="objects".'))
           items = items.filter((o) => o.sec === section)
         }
         if (name) {
           const item = items.find((x) => (x.name ?? x.ds) === name)
-          if (!item) throw new Error(`Không có "${name}" trong ${part}.`)
+          if (!item) throw new Error(t(`Không có "${name}" trong ${part}.`, `There is no "${name}" in ${part}.`))
           return item
         }
         return page(items.map((x) => clip(x)), offset, limit)
@@ -228,11 +230,11 @@ export async function createTools(roots, log) {
       inputSchema: schema({ report: reportId, scope, ops: { type: 'array', items: opSchema, maxItems: 100 } }, ['report', 'ops']),
       async run({ report, scope: sub = '', ops }) {
         const r = get(report)
-        if (findSecret(ops)) throw new Error('Không nhận mật khẩu hay chuỗi kết nối qua MCP. Hãy đổi kết nối trực tiếp trong editor hoặc Crystal Designer.')
+        if (findSecret(ops)) throw new Error(noSecrets())
         for (const op of ops) if (op.op === 'schema') op.path = await schemaPath(op.path)
         // On a database report the host's schema op replaces the connection, which is done in the editor only.
         if (ops.some((op) => op.op === 'schema') && !(await r.session.model(sub)).data.tables.every((t) => t.xml))
-          throw new Error('Report đang dùng kết nối database. Đổi kết nối phải làm trong editor, không làm qua MCP.')
+          throw new Error(t('Report đang dùng kết nối database. Đổi kết nối phải làm trong editor, không làm qua MCP.', 'The report uses a database connection. Change the connection in the editor, not over MCP.'))
         const patch = await r.session.edit(ops, sub)
         note(r, patch)
         r.dirty = true
@@ -255,7 +257,7 @@ export async function createTools(roots, log) {
       inputSchema: schema({ report: reportId, action: str('', { enum: ['undo', 'redo'] }) }, ['report', 'action']),
       async run({ report, action }) {
         const r = get(report)
-        if (!(action === 'undo' ? r.canUndo : r.canRedo)) return { ok: false, message: action === 'undo' ? 'Không còn gì để hoàn tác.' : 'Không còn gì để làm lại.' }
+        if (!(action === 'undo' ? r.canUndo : r.canRedo)) return { ok: false, message: action === 'undo' ? t('Không còn gì để hoàn tác.', 'Nothing to undo.') : t('Không còn gì để làm lại.', 'Nothing to redo.') }
         note(r, await r.session.undo(action === 'redo'))
         r.dirty = true
         return { ok: true, canUndo: r.canUndo, canRedo: r.canRedo }
@@ -278,7 +280,7 @@ export async function createTools(roots, log) {
             const info = await ask(printing, 'preview', { doc: 'p', path, pdf: workspace.temp('pdf'), rows }, 90_000)
             printed = { key, ...info }
           }
-          if (index < 1 || index > printed.pages) throw new Error(`Report có ${printed.pages} trang.`)
+          if (index < 1 || index > printed.pages) throw new Error(t(`Report có ${printed.pages} trang.`, `The report has ${printed.pages} page(s).`))
           const png = file('png')
           await ask(printing, 'page', { doc: 'p', path: png, index: index - 1, width: Math.max(200, Math.min(1600, width)) }, 30_000)
           return {
@@ -288,7 +290,7 @@ export async function createTools(roots, log) {
         } catch (e) {
           if (e.lost) printed = ''
           await session.learnSources()
-          throw new Error(`Không tạo được bản xem trước: ${hideSources(e.message, session.secrets)}`)
+          throw new Error(t('Không tạo được bản xem trước: ', 'Could not create the preview: ') + hideSources(e.message, session.secrets))
         } finally {
           for (const f of temp) await rm(f, { force: true }).catch(() => {})
         }
@@ -300,8 +302,8 @@ export async function createTools(roots, log) {
       inputSchema: schema({ report: reportId }, ['report']),
       async run({ report }) {
         const r = get(report)
-        if (!r.dirty) return { saved: false, message: 'Không có thay đổi nào để lưu.' }
-        if (await unsaved.holds(r.session.hash)) throw new Error('File này đang mở trong RptKit với sửa chưa lưu. Hãy lưu hoặc đóng tab đó trước.')
+        if (!r.dirty) return { saved: false, message: t('Không có thay đổi nào để lưu.', 'There are no changes to save.') }
+        if (await unsaved.holds(r.session.hash)) throw new Error(t('File này đang mở trong RptKit với sửa chưa lưu. Hãy lưu hoặc đóng tab đó trước.', 'This file is open in RptKit with unsaved changes. Save or close that tab first.'))
         await r.session.save()
         r.dirty = false
         return { saved: true, file: roots.show(r.session.path) }
@@ -312,7 +314,7 @@ export async function createTools(roots, log) {
       inputSchema: schema({ report: reportId, discard: bool() }, ['report']),
       async run({ report, discard }) {
         const r = get(report)
-        if (r.dirty && !r.session.dead && !discard) throw new Error('Còn sửa chưa lưu. Gọi save_report, hoặc close_report với discard:true.')
+        if (r.dirty && !r.session.dead && !discard) throw new Error(t('Còn sửa chưa lưu. Gọi save_report, hoặc close_report với discard:true.', 'There are unsaved changes. Call save_report, or close_report with discard:true.'))
         await drop(report)
         return { closed: true }
       }
@@ -328,10 +330,10 @@ export async function createTools(roots, log) {
       async run({ folder, pattern, recursive, condition, changes, planId, offset, limit }, { signal, send }) {
         if (planId) {
           const plan = plans.get(planId)
-          if (!plan) throw new Error('Không tìm thấy lần chạy thử này. Hãy chạy lại.')
+          if (!plan) throw new Error(t('Không tìm thấy lần chạy thử này. Hãy chạy lại.', 'Dry run not found. Run it again.'))
           return planView(plan, offset, limit)
         }
-        if (!folder || !changes) throw new Error('Cần folder và changes.')
+        if (!folder || !changes) throw new Error(t('Cần folder và changes.', 'folder and changes are required.'))
         const plan = await batch.dryRun({ folder: await roots.resolve(folder), pattern, recursive, condition, changes: await checkChanges(changes) }, { signal, ...progress(send) })
         plans.set(plan.id, plan)
         if (plans.size > 5) plans.delete(plans.keys().next().value)
@@ -344,9 +346,9 @@ export async function createTools(roots, log) {
       inputSchema: schema({ planId: str('from batch_preview'), confirmCount: int('number of files to change; must equal willChange of the dry run') }, ['planId', 'confirmCount']),
       async run({ planId, confirmCount }, { signal, send }) {
         const plan = plans.get(planId)
-        if (!plan) throw new Error('Không tìm thấy lần chạy thử này. Hãy chạy batch_preview lại.')
+        if (!plan) throw new Error(t('Không tìm thấy lần chạy thử này. Hãy chạy batch_preview lại.', 'Dry run not found. Run batch_preview again.'))
         const count = plan.rows.filter((r) => r.status === 'change').length
-        if (confirmCount !== count) throw new Error(`confirmCount phải bằng ${count}, số file sẽ bị sửa.`)
+        if (confirmCount !== count) throw new Error(t(`confirmCount phải bằng ${count}, số file sẽ bị sửa.`, `confirmCount must equal ${count}, the number of files that will change.`))
         plans.delete(planId)
         return results(await batch.apply(plan, { signal, ...progress(send) }))
       }

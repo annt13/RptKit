@@ -11,6 +11,7 @@ import { NativeSelect } from '@/components/ui/native-select'
 import { Toggle } from '@/components/ui/toggle'
 import { Accordion, AccordionContent, AccordionItem, AccordionTrigger } from '@/components/ui/accordion'
 import { complete } from '@/lib/complete'
+import { t } from '@/i18n'
 
 /** Re-renders the caller whenever the editor state changes. */
 export const useEditor = () => useSyncExternalStore(subscribe, getVersion)
@@ -100,7 +101,7 @@ export function NumberIn({ label, wide, ...rest }: { label: string; wide?: boole
   return (
     <label className="relative block min-w-0">
       <span className="pointer-events-none absolute inset-y-0 left-2 flex items-center text-muted-foreground">{label}</span>
-      <NumberField {...rest} aria-label={label} placeholder={rest.value === undefined ? 'Khác nhau' : ''} className={cn('tabular-nums', wide ? 'pl-11' : 'pl-7')} />
+      <NumberField {...rest} aria-label={label} placeholder={rest.value === undefined ? t().common.mixed : ''} className={cn('tabular-nums', wide ? 'pl-11' : 'pl-7')} />
     </label>
   )
 }
@@ -111,7 +112,7 @@ export function ColorField({ label, value, set }: { label: string; value: string
     <label title={label} className="relative flex h-7 min-w-0 items-center gap-1.5 rounded-md border border-input bg-background px-1.5 focus-within:border-ring focus-within:ring-2 focus-within:ring-ring/40 hover:bg-accent">
       <span className="size-4 shrink-0 rounded-sm border" style={{ background: value ?? 'linear-gradient(to top right, transparent 46%, #dc2626 46% 54%, transparent 54%)' }} />
       <span className="shrink-0 text-muted-foreground">{label}</span>
-      <span className="ml-auto truncate tabular-nums">{value === undefined ? 'Khác' : value ?? 'Không'}</span>
+      <span className="ml-auto truncate tabular-nums">{value === undefined ? t().common.other : value ?? t().common.noColor}</span>
       <input type="color" key={v} aria-label={label} defaultValue={v} ref={useCommit<HTMLInputElement>(set)} className="absolute inset-0 size-full cursor-pointer opacity-0" />
     </label>
   )
@@ -123,7 +124,7 @@ export function TextBox({ value, commit, ...rest }: Omit<React.ComponentProps<'t
   return <Textarea key={value} defaultValue={value} ref={useCommit<HTMLTextAreaElement>(commit)} {...rest} />
 }
 
-/** A native select; a value it does not list shows as `other` ("Nhiều giá trị" when undefined). */
+/** A native select; a value it does not list shows as `other` ("Multiple values" when undefined). */
 export function Select({ options, value, set, other, className, ...rest }: {
   options: [number, string][]; value: number | undefined; set: (v: number) => unknown; other?: string; className?: string
 } & Omit<React.ComponentProps<'select'>, 'value' | 'defaultValue'>) {
@@ -131,20 +132,20 @@ export function Select({ options, value, set, other, className, ...rest }: {
   return (
     <NativeSelect key={known ? String(value) : ''} defaultValue={known ? String(value) : ''} className={className}
       onChange={(e) => { if (e.target.value !== '') void set(+e.target.value) }} {...rest}>
-      {!known && <option value="" hidden>{other ?? (value === undefined ? 'Nhiều giá trị' : 'Khác')}</option>}
+      {!known && <option value="" hidden>{other ?? (value === undefined ? t().common.manyValues : t().common.other)}</option>}
       {options.map(([v, text]) => <option key={v} value={String(v)}>{text}</option>)}
     </NativeSelect>
   )
 }
 
-const opened = new Set<string>(['Điều kiện lọc', 'Sắp xếp', 'Nhóm', 'Định dạng số', 'Định dạng ngày'])
+const opened = new Set<string>(['filter', 'sort', 'group', 'number', 'date'])
 /** A part of the side panel that opens on click and stays open while the panel redraws. */
-export function Group({ title, sum, children }: { title: string; sum?: React.ReactNode; children: React.ReactNode }) {
+export function Group({ id, title, sum, children }: { id: string; title: string; sum?: React.ReactNode; children: React.ReactNode }) {
   const [, force] = useState(0)
   return (
-    <Accordion type="multiple" data-group={title} value={opened.has(title) ? [title] : []}
-      onValueChange={(v) => { if (v.length) opened.add(title); else opened.delete(title); force((n) => n + 1) }}>
-      <AccordionItem value={title}>
+    <Accordion type="multiple" data-group={title} value={opened.has(id) ? [id] : []}
+      onValueChange={(v) => { if (v.length) opened.add(id); else opened.delete(id); force((n) => n + 1) }}>
+      <AccordionItem value={id}>
         <AccordionTrigger sum={sum}>{title}</AccordionTrigger>
         <AccordionContent forceMount>{children}</AccordionContent>
       </AccordionItem>
@@ -156,21 +157,22 @@ export function Group({ title, sum, children }: { title: string; sum?: React.Rea
 export function Unsaved({ onUndo, onApply, disabled }: { onUndo: () => unknown; onApply: () => unknown; disabled?: boolean }) {
   return (
     <div className="flex items-center gap-1.5">
-      <span className="flex min-w-0 flex-1 items-center gap-1.5 text-warning"><span className="size-1.5 shrink-0 rounded-full bg-current" /><span className="truncate">Chưa áp dụng</span></span>
-      <Btn variant="ghost" className="px-2" label="Hoàn lại" onClick={onUndo} />
-      <Btn variant="default" label="Áp dụng (Ctrl+Enter)" onClick={onApply} disabled={disabled}>Áp dụng</Btn>
+      <span className="flex min-w-0 flex-1 items-center gap-1.5 text-warning"><span className="size-1.5 shrink-0 rounded-full bg-current" /><span className="truncate">{t().common.unapplied}</span></span>
+      <Btn variant="ghost" className="px-2" label={t().common.revert} onClick={onUndo} />
+      <Btn variant="default" label={t().common.applyKey} onClick={onApply} disabled={disabled}>{t().common.apply}</Btn>
     </div>
   )
 }
 
 /** A search box over a list; draws at most 300 rows so huge schemas stay quick. */
 export function SearchList<T>({ items, noun, text, render, heading, query = '', onQuery, action, hint }: {
-  items: T[]; noun: string; text: (t: T) => string; render: (t: T) => React.ReactNode
+  items: T[]; noun: 'field' | 'object' | 'formula'; text: (t: T) => string; render: (t: T) => React.ReactNode
   /** Rows that follow each other with the same heading stand under it once. */
   heading?: (t: T) => string
   query?: string; onQuery?: (q: string) => void; action?: React.ReactNode; hint?: string
 }) {
   const [q, setQ] = useState(query)
+  const words = t().search[noun]
   const needle = q.trim().toLocaleLowerCase('vi')
   const hits = needle ? items.filter((t) => text(t).toLocaleLowerCase('vi').includes(needle)) : items
   let last = ''
@@ -179,7 +181,7 @@ export function SearchList<T>({ items, noun, text, render, heading, query = '', 
       <div className="flex shrink-0 items-center gap-1 p-2">
         <div className="relative min-w-0 flex-1">
           <Search className="pointer-events-none absolute top-1/2 left-2 size-3.5 -translate-y-1/2 text-muted-foreground" />
-          <Input type="search" placeholder={`Tìm trong ${items.length} ${noun}`} value={q} className="pl-7" onChange={(e) => { setQ(e.target.value); onQuery?.(e.target.value) }} />
+          <Input type="search" placeholder={words.placeholder(items.length)} value={q} className="pl-7" onChange={(e) => { setQ(e.target.value); onQuery?.(e.target.value) }} />
         </div>
         {action}
       </div>
@@ -190,8 +192,8 @@ export function SearchList<T>({ items, noun, text, render, heading, query = '', 
           last = h
           return first ? <React.Fragment key={`h${i}`}><div className="shrink-0 px-2 pt-2 font-semibold text-muted-foreground">{h}</div>{render(t)}</React.Fragment> : render(t)
         })}
-        {!hits.length && <Note className="px-2 py-4 text-center">{needle ? `Không có ${noun} nào khớp "${q.trim()}".` : `Report này không có ${noun}.`}</Note>}
-        {hits.length > 300 && <Note className="px-2">Còn {hits.length - 300} {noun}, hãy gõ để lọc.</Note>}
+        {!hits.length && <Note className="px-2 py-4 text-center">{needle ? words.noMatch(q.trim()) : words.empty}</Note>}
+        {hits.length > 300 && <Note className="px-2">{words.more(hits.length - 300)}</Note>}
       </div>
     </>
   )

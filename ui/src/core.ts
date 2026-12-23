@@ -2,7 +2,8 @@
 // panel from `state` and re-renders on `emit()`; the design surface is drawn by hand here, because
 // dragging must not wait for React to compare hundreds of objects.
 import { Report, toBase64, type RealRequest, type Printed, type Model, type Obj, type Op, type Patch, type Section } from './lib/report'
-import { BOX, KINDS, LINE, SECTIONS, TWIP, isDrawing, shortName } from './lib/constants'
+import { BOX, LINE, TWIP, isDrawing, shortName } from './lib/constants'
+import { lang, setLang, t } from './i18n'
 
 /** The two side panels: one lists what the report has, the other shows what is chosen. */
 export type PanelId = 'list' | 'detail'
@@ -10,6 +11,9 @@ export type ListTab = 'fields' | 'objects' | 'formulas'
 export type Tab = 'props' | 'data' | 'backups'
 export type DataSource = 'fake' | 'xml' | 'db'
 export type Preview = Printed & { rows: number; source: DataSource }
+
+/** The status line is kept as a function, so that it follows a change of language. `done`: it says what a command did. */
+export type Status = { text: () => string; done?: boolean }
 
 export const state = {
   model: undefined as unknown as Model,
@@ -26,7 +30,7 @@ export const state = {
   ask: null as 'xml' | 'db' | null,
   section: null as string | null,
   formula: null as string | null,
-  status: 'Đang mở…',
+  status: { text: () => t().core.opening } as Status,
   toast: '',
   busy: false,
   readOnly: false
@@ -46,7 +50,7 @@ const listeners = new Set<() => void>()
 export const subscribe = (fn: () => void) => { listeners.add(fn); return () => { listeners.delete(fn) } }
 export const getVersion = () => version
 export function emit() { version++; for (const fn of listeners) fn() }
-export function say(text: string) { state.status = text; emit() }
+export function say(text: () => string, done = false) { state.status = { text, done }; emit() }
 
 let toastTimer = 0
 export function fail(e: unknown) {
@@ -77,6 +81,23 @@ export function setTheme(next: Theme) {
   try { localStorage.setItem(THEME_KEY, next) } catch { /* kept in memory */ }
   paintTheme()
   emit()
+}
+
+// ---- language ----
+/** A preview keeps the report as it is, so the model is read again only once it closes. */
+let oldWords = false
+/** Draws everything again in the other language. */
+export function switchLang() {
+  setLang(lang() === 'vi' ? 'en' : 'vi')
+  if (state.preview) { oldWords = true; relabelPreview() }
+  redraw()
+  emit()
+  if (!state.preview) void readAgain()
+}
+/** Some texts inside the model come from the worker: why an object is locked or a parameter cannot change. */
+async function readAgain() {
+  if (!state.model) return
+  try { show(await report.enter(state.model.scope)) } catch (e) { fail(e) }
 }
 
 // ---- the side panels: open or closed, how wide, which side ----
@@ -161,18 +182,18 @@ export async function start() {
   })
   report.onSync = (s) => {
     // A command may have said what it did ("Đã xóa @x") while the file was being written: keep that.
-    const told = state.status.startsWith('Đã ') && !state.status.includes('Ctrl+S')
-    say(s === 'saving' ? 'Đang cập nhật…' : s === 'ready' ? `${told ? state.status : 'Đã cập nhật'} · Ctrl+S để lưu` : 'Lỗi cập nhật')
+    const told = state.status.done ? state.status.text : null
+    say(s === 'saving' ? () => t().core.updating : s === 'ready' ? () => `${told ? told() : t().core.updated} · ${t().core.toSave}` : () => t().core.updateFailed)
     if (s !== 'saving' && s !== 'ready') fail(s)
   }
-  report.onProgress = (done) => say(`Đang mở… ${Math.round(done * 100)}%`)
+  report.onProgress = (done) => say(() => t().core.openingShare(Math.round(done * 100)))
   report.onWarning = fail
   report.onReload = (m, lost, why) => {
     // The new worker holds no preview; asking it to drop one could drop the one being made right now.
     if (state.preview) { state.preview = null; view.replaceChildren(paper) }
     show(m)
-    if (why) fail(`Không ghi nhận được thay đổi cuối cùng nên đã trở về bản trước: ${why}`)
-    else if (lost) fail('Crystal vừa khởi động lại; thay đổi cuối cùng chưa kịp ghi nhận. Hãy kiểm tra lại.')
+    if (why) fail(t().core.editsLost(why))
+    else if (lost) fail(t().core.restarted)
   }
   orca.on('editor.flush', () => report.sync())
   orca.on('theme', () => emit()) // the switch shows Orca's new theme while none is picked
@@ -183,18 +204,23 @@ export async function start() {
 
 async function openBytes(bytes: ArrayBuffer) {
   state.failed = ''
-  say('Đang mở…')
+  say(() => t().core.opening)
   try {
     const m = await report.open(bytes)
     forgetDrafts()
     if (!state.model) state.zoom = Math.max(.5, Math.min(1, widthZoom(m)))
     show(m)
-    say(`${objects.size} đối tượng`)
+    sayCount()
   } catch (e) {
     if (state.model) fail(e)
     else state.failed = (e as Error).message
-    say('Không mở được')
+    say(() => t().core.openFailed)
   }
+}
+
+function sayCount() {
+  const count = objects.size
+  say(() => t().common.objects(count))
 }
 
 export const openAgain = () => openBytes(original.slice(0))
@@ -247,12 +273,12 @@ function groupLabel(s: Section): string | null {
   const g = model.data.groups.findIndex((x) => x.secs.includes(s.name))
   if (g < 0) return null
   const alike = model.sections.filter((x) => x.kind === s.kind && model.data.groups[g]!.secs.includes(x.name))
-  return `${SECTIONS[s.kind]} ${g + 1}${alike.length > 1 ? String.fromCharCode(97 + alike.indexOf(s) % 26) : ''}`
+  return `${t().sections[s.kind]} ${g + 1}${alike.length > 1 ? String.fromCharCode(97 + alike.indexOf(s) % 26) : ''}`
 }
 
 export function sectionLabel(s: Section) {
   const alike = state.model.sections.filter((x) => x.kind === s.kind)
-  return groupLabel(s) ?? SECTIONS[s.kind] + (alike.length > 1 ? ` ${alike.indexOf(s) + 1}` : '')
+  return groupLabel(s) ?? t().sections[s.kind] + (alike.length > 1 ? ` ${alike.indexOf(s) + 1}` : '')
 }
 
 const GUTTER = 100 // pixels left of the paper for the names of the sections, at any zoom
@@ -297,7 +323,7 @@ function redraw() {
     label.onclick = () => { selected.clear(); state.section = s.name; state.tab = 'props'; mark(); emit() }
     const el = h('div', { className: 'sec' }, label)
     if (!state.readOnly) {
-      const grip = h('div', { className: 'grip', title: 'Kéo để đổi chiều cao' })
+      const grip = h('div', { className: 'grip', title: t().core.dragHeight })
       grip.onpointerdown = (e) => resizeSection(e, s.name)
       el.append(grip)
     }
@@ -319,7 +345,8 @@ function styleSection(s: Section) {
   el.classList.toggle('sup', s.sup)
   el.style.backgroundColor = s.bg && !s.sup ? s.bg : ''
   // Keep together is on in nearly every report, so it gets no mark.
-  const flags = [s.npb && 'trang mới trước', s.npa && 'trang mới sau', s.blank && 'ẩn nếu trống', s.under && 'nằm dưới', s.bottom && 'in cuối trang', s.csup && `ẩn khi: ${s.csup}`].filter(Boolean)
+  const words = t().core.flags
+  const flags = [s.npb && words.npb, s.npa && words.npa, s.blank && words.blank, s.under && words.under, s.bottom && words.bottom, s.csup && t().core.suppressWhen(s.csup)].filter(Boolean)
   const label = el.firstElementChild as HTMLElement
   label.classList.toggle('flag', flags.length > 0)
   label.classList.toggle('off', s.sup)
@@ -361,13 +388,13 @@ function draw(o: Obj) {
     if (o.rot) el.replaceChildren(h('div', { className: o.rot === 1 ? 'turn up' : 'turn', textContent: el.textContent }))
   } else {
     el.classList.add('ph')
-    el.textContent = KINDS[o.kind] ?? 'Đối tượng'
+    el.textContent = t().kinds[o.kind] ?? t().common.object
     const image = o.kind === 6 && images.get(o.name)
     if (image) { el.textContent = ''; s.background = `url("${image}") center / 100% 100% no-repeat` }
   }
   if (o.bg) s.backgroundColor = o.bg
   o.border?.forEach((b, i) => { if (b) s.setProperty(`border-${['left', 'top', 'right', 'bottom'][i]}`, `1px ${LINES[b]} ${o.bc ?? '#000'}`) })
-  el.title = `${KINDS[o.kind]} · ${o.name}${o.ds ? ` · ${o.ds}` : ''}${o.csup ? `\nẨn khi: ${o.csup}` : ''}${o.ccolor ? `\nMàu: ${o.ccolor}` : ''}`
+  el.title = `${t().kinds[o.kind]} · ${o.name}${o.ds ? ` · ${o.ds}` : ''}${o.csup ? `\n${t().core.hiddenWhen(o.csup)}` : ''}${o.ccolor ? `\n${t().core.colorWhen(o.ccolor)}` : ''}`
   nodes.set(o.name, el)
   sectionNodes.get(o.sec)?.append(el)
 }
@@ -388,10 +415,11 @@ function place(el: HTMLElement, o: Obj) {
 export async function slowEdit(op: Op | Op[], after?: (p: Patch) => void) {
   const was = state.status
   state.busy = true
-  say('Đang xử lý…')
+  say(() => t().core.working)
+  const working = state.status
   try { await edit(Array.isArray(op) ? op : [op], after) } finally {
     state.busy = false
-    if (state.status === 'Đang xử lý…') state.status = was
+    if (state.status === working) state.status = was
     emit()
   }
 }
@@ -703,14 +731,14 @@ function add(sec: string, x: number, y: number, ds?: string, before: Op[] = []) 
   const height = Math.min(255, sectionOf(sec)!.h) || 255 // the host makes room in a flat section
   void edit([...before, {
     op: 'add', sec, x: grid(Math.max(0, x), false), y: Math.max(0, Math.min(grid(y, false), sectionOf(sec)!.h - height)),
-    w: 1800, h: height, ...(ds ? { ds } : { text: 'Văn bản' })
+    w: 1800, h: height, ...(ds ? { ds } : { text: t().core.newText })
   }], (p) => { const o = objects.get(p.added![0]!); if (!ds && o) editText(o) })
 }
 /** Where a new object goes when nobody pointed: the chosen section, else the first roomy one on screen. */
 function target(min: number) {
   const top = view.getBoundingClientRect().top
   const sec = state.section ?? chosen()[0]?.sec ?? state.model.sections.find((s) => s.h >= min && sectionNodes.get(s.name)!.getBoundingClientRect().bottom > top)?.name
-  if (!sec) fail('Chưa có section nào đủ cao. Kéo mép dưới của section để nới ra.')
+  if (!sec) fail(t().core.noRoomySection)
   return sec
 }
 export function addHere(ds?: string, before?: Op[]) {
@@ -721,7 +749,7 @@ export function addShape(shape: 'line' | 'box') {
   const sec = target(shape === 'box' ? 240 : 60)
   if (!sec) return
   const room = sectionOf(sec)!.h
-  if (shape === 'box' && room < 120) return fail('Section này quá thấp để vẽ khung. Kéo mép dưới để nới ra.')
+  if (shape === 'box' && room < 120) return fail(t().core.lowForBox)
   const x2 = Math.min(3060, state.model.width)
   const at = shape === 'line' ? { y: Math.min(60, room), y2: Math.min(60, room) } : { y: 30, y2: Math.min(room - 30, 630) }
   void edit([{ op: 'add', shape, sec, x: 60, x2, ...at }])
@@ -731,7 +759,7 @@ const PICTURE_MB = 3
 export async function addPicture(file: File) {
   const sec = target(0)
   if (!sec) return
-  if (file.size > PICTURE_MB * 1e6) return fail(`Ảnh lớn hơn ${PICTURE_MB} MB. Hãy thu nhỏ ảnh trước khi chèn.`)
+  if (file.size > PICTURE_MB * 1e6) return fail(t().core.pictureTooBig(PICTURE_MB))
   let w = 0, height = 0
   try {
     // At 96 dpi a pixel is 15 twips; a logo starts at most 6 x 3 cm, and no wider than the page.
@@ -744,7 +772,7 @@ export async function addPicture(file: File) {
   if (height > sectionOf(sec)!.h) ops.push({ op: 'section', name: sec, h: height })
   ops.push({ op: 'picture', sec, x: 60, y: 0, ext: file.name.split('.').pop()!.toLowerCase(), data: toBase64(new Uint8Array(await file.arrayBuffer())), ...(w ? { w, h: height } : {}) })
   const url = URL.createObjectURL(file)
-  say('Đang chèn ảnh…')
+  say(() => t().core.insertingPicture)
   await edit(ops, (p) => { for (const n of p.added ?? []) { images.set(n, url); const o = objects.get(n); if (o) draw(o) } mark() })
 }
 
@@ -766,7 +794,7 @@ export async function copy(cut = false) {
   try {
     await report.copy([...selected])
     if (cut) await remove()
-    say('Đã chép')
+    say(() => t().core.copied, true)
   } catch (e) { fail(e) }
 }
 /** Into the chosen section, else the section each object came from, made taller when needed. */
@@ -774,7 +802,7 @@ export async function paste() {
   if (state.readOnly) return
   try {
     const clips = await report.clipboard()
-    if (!clips.length) return fail('Chưa có gì để dán.')
+    if (!clips.length) return fail(t().core.nothingToPaste)
     const { model } = state
     const into = state.section ?? null
     const need = new Map<string, number>()
@@ -793,11 +821,11 @@ export async function paste() {
 export function distribute(axis: 'x' | 'y') {
   const size = axis === 'x' ? 'w' : 'h'
   const list = chosen().filter((o) => !isDrawing(o)).sort((a, b) => a[axis] - b[axis])
-  if (list.length < 3) return fail('Chọn ít nhất 3 đối tượng để chia đều.')
-  if (axis === 'y' && list.some((o) => o.sec !== list[0]!.sec)) return fail('Chia đều theo chiều dọc cần các đối tượng cùng section.')
+  if (list.length < 3) return fail(t().core.needThree)
+  if (axis === 'y' && list.some((o) => o.sec !== list[0]!.sec)) return fail(t().core.needOneSection)
   const first = list[0]!, last = list.at(-1)!
   const space = (last[axis] + last[size] - first[axis] - list.reduce((n, o) => n + o[size], 0)) / (list.length - 1)
-  if (space < 0) return fail('Các đối tượng đang chồng lên nhau, không đủ chỗ để chia đều.')
+  if (space < 0) return fail(t().core.overlapping)
   let at = first[axis]
   void edit(setOps(list.map((o): [Obj, Partial<Obj>] => { const v = Math.max(0, Math.round(at)); at += o[size] + space; return [o, { [axis]: v }] }).slice(1, -1)))
 }
@@ -870,7 +898,7 @@ export const resetFind = () => { hit = -1 }
 export function findNext(query: string, back: boolean) {
   const q = query.trim().toLocaleLowerCase('vi')
   const hits = [...objects.values()].filter((o) => q && `${o.text ?? ''} ${o.ds ?? ''} ${o.name}`.toLocaleLowerCase('vi').includes(q))
-  if (!hits.length) return fail('Không tìm thấy.')
+  if (!hits.length) return fail(t().core.notFound)
   hit = (hit + (back ? hits.length - 1 : 1) + hits.length) % hits.length
   const o = hits[Math.max(hit, 0)]!
   choose([o.name])
@@ -880,38 +908,39 @@ export function findNext(query: string, back: boolean) {
 export async function restore(read: () => Promise<ArrayBuffer>) {
   try {
     show(await report.replace(await read()))
-    say('Đã khôi phục · Ctrl+S để lưu')
+    say(() => `${t().core.restored} · ${t().core.toSave}`)
   } catch (e) { fail(e) }
 }
 export const readOriginal = async () => original.slice(0)
 
 // ---- preview ----
 const PAGE = 1400 // pixels a page is drawn at
-/** What the last real-data preview asked for, so that "Làm mới" asks again. Kept in memory only. */
+/** What the last real-data preview asked for, so that "Refresh" asks again. Kept in memory only. */
 let lastReal: RealRequest | null = null
 export async function openPreview(rows: number) {
   const was = state.status
-  say('Đang tạo bản xem trước…')
+  say(() => t().core.makingPreview)
   try {
     state.preview = { rows, source: 'fake', ...(await report.preview(rows)) }
     state.ask = null
   } catch (e) {
-    say(was)
-    return fail(`Không tạo được bản xem trước.\n${(e as Error).message}`)
+    state.status = was
+    return fail(`${t().core.previewFailed}\n${(e as Error).message}`)
   }
   showPages()
 }
 /** Throws with a message for the form that asked; the preview shown before stays. */
 export async function openReal(request: RealRequest) {
   const was = state.status
-  say('Đang đọc dữ liệu thật và tạo bản xem trước…')
+  say(() => t().core.makingRealPreview)
   try {
     const printed = await report.previewReal(request)
     lastReal = { ...request, logins: undefined } // the worker remembers the passwords
     state.preview = { rows: state.preview?.rows ?? 5, source: request.source, ...printed }
     state.ask = null
   } catch (e) {
-    say(was)
+    state.status = was
+    emit()
     throw e
   }
   showPages()
@@ -919,16 +948,16 @@ export async function openReal(request: RealRequest) {
 export async function refreshPreview() {
   const p = state.preview!
   if (p.source === 'fake' || !lastReal) return openPreview(p.rows)
-  try { await openReal(lastReal) } catch (e) { fail(`Không tạo được bản xem trước.\n${(e as Error).message}`) }
+  try { await openReal(lastReal) } catch (e) { fail(`${t().core.previewFailed}\n${(e as Error).message}`) }
 }
-export const realFile = () => (lastReal?.source === 'xml' ? lastReal.file?.trim().replace(/^"|"$/g, '').split(/[\\/]/).at(-1) : undefined) ?? 'file đã chọn'
-export const sourceText = (s: DataSource) => (s === 'fake' ? 'dữ liệu giả' : s === 'db' ? 'dữ liệu THẬT từ kết nối của report' : `dữ liệu THẬT từ ${realFile()}`)
+export const realFile = () => (lastReal?.source === 'xml' ? lastReal.file?.trim().replace(/^"|"$/g, '').split(/[\\/]/).at(-1) : undefined) ?? t().core.chosenFile
+export const sourceText = (s: DataSource) => (s === 'fake' ? t().core.fakeData : s === 'db' ? t().core.realDb : t().core.realFrom(realFile()))
 
 /** Says what is shown, and everything that is not quite as the report has it. */
 function banner(p: Preview) {
   const lines = [
     ...(p.notes ?? []),
-    ...(p.replaced.length ? [`Không chạy được trên máy này nên in tên công thức thay cho giá trị: ${p.replaced.map((n) => '@' + n).join(', ')}.`] : [])
+    ...(p.replaced.length ? [t().core.namesPrinted(p.replaced.map((n) => '@' + n).join(', '))] : [])
   ]
   if (p.source === 'fake' || !lines.length) return []
   return [h('div', { className: 'note', role: 'note' }, ...lines.map((text) => h('p', {}, text)))]
@@ -941,7 +970,7 @@ function showPages() {
   const made = Array.from({ length: Math.min(shown.pages, 200) }, (_, i) => {
     const c = h('canvas', { width: PAGE, height: Math.round(PAGE * 1.414) })
     c.dataset.page = String(i)
-    c.setAttribute('aria-label', `Trang ${i + 1}`)
+    c.setAttribute('aria-label', t().core.page(i + 1))
     return c
   })
   pages.replaceChildren(...banner(shown), ...made)
@@ -949,8 +978,13 @@ function showPages() {
   view.scrollTop = 0
   sizePages()
   for (const c of made) seen.observe(c)
-  say(`${shown.pages} trang · ${sourceText(shown.source)}`)
-  emit()
+  say(() => `${t().core.pages(shown.pages)} · ${sourceText(shown.source)}`)
+}
+/** The words around the printed pages; the pages themselves stay as they were made. */
+function relabelPreview() {
+  pages.querySelector('.note')?.remove()
+  pages.prepend(...banner(state.preview!))
+  pages.querySelectorAll('canvas').forEach((c) => c.setAttribute('aria-label', t().core.page(Number(c.dataset.page) + 1)))
 }
 async function drawPage(canvas: HTMLCanvasElement) {
   try {
@@ -980,12 +1014,13 @@ function dropPreview() {
 export function closePreview() {
   dropPreview()
   paintZoom()
-  say(`${objects.size} đối tượng`)
+  sayCount()
+  if (oldWords) { oldWords = false; void readAgain() }
 }
 export async function savePdf() {
   try {
     const data = await report.pdf()
-    await orca.files?.saveAs({ suggestedName: 'xem-truoc.pdf', mimeType: 'application/pdf', data })
+    await orca.files?.saveAs({ suggestedName: t().core.pdfName, mimeType: 'application/pdf', data })
   } catch (e) { fail(e) }
 }
 

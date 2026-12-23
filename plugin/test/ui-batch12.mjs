@@ -40,7 +40,7 @@ const server = http.createServer(async (q, r) => {
 }).listen(0)
 const url = `http://localhost:${server.address().port}/`
 const browser = await chromium.launch({ channel: 'msedge' })
-const page = await browser.newPage({ viewport: { width: 1280, height: 800 } })
+const page = await browser.newPage({ viewport: { width: 1280, height: 800 }, locale: 'vi-VN' })
 page.on('pageerror', (e) => console.log('PAGE ERROR', e.message)); page.on('console', (m) => m.type() === 'error' && console.log('console', m.text()))
 const t0 = performance.now(), check = (what, ok, more = '') => console.log(ok ? 'ok  ' : 'FAIL', what, ok ? '' : more)
 const quiet = async (g = page) => { await g.waitForTimeout(80); await g.waitForFunction(() => /Đã|đối tượng|trang/.test(document.querySelector('#status').textContent), null, { timeout: 15000 }).catch(async () => console.log('STATUS', await g.textContent('#status'))); await g.waitForTimeout(250) }
@@ -62,7 +62,7 @@ check('one backup, equal to the original', hist.length === 1 && readdirSync(B + 
 await page.keyboard.press('Control+c'); await quiet(); await page.keyboard.press('Control+v'); await quiet(); check('copy + paste', (await count()) === n0 + 1, await toast())
 await page.keyboard.press('Control+x'); await quiet(); check('cut', (await count()) === n0, await toast()); await page.keyboard.press('Control+v'); await quiet(); check('paste after cut', (await count()) === n0 + 1, await toast())
 // another tab
-const other = await browser.newPage({ viewport: { width: 1280, height: 800 } }); const keep = bytes; bytes = readFileSync(process.argv[3] ?? src)
+const other = await browser.newPage({ viewport: { width: 1280, height: 800 }, locale: 'vi-VN' }); const keep = bytes; bytes = readFileSync(process.argv[3] ?? src)
 await other.goto(url + 'light?2'); await other.waitForSelector('.o'); const m0 = await count(other); await other.click('#view', { position: { x: 5, y: 5 } }); await other.keyboard.press('Control+v'); await quiet(other)
 check('paste into another report', (await count(other)) === m0 + 1, await toast(other)); await flush(other); bytes = keep; await other.goto('about:blank'); await other.close(); await flush()
 // same height, distribute

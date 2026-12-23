@@ -1,46 +1,47 @@
 # RptKit
 
-Sửa file Crystal Reports (`.rpt`) ngay trong Orca, không cần mở Crystal Reports Designer.
+[Tiếng Việt](README.vi.md)
 
-RptKit không phải sản phẩm của SAP và không liên kết với SAP. Crystal Reports là nhãn hiệu của SAP.
+Edit Crystal Reports (`.rpt`) files right inside Orca, without opening the Crystal Reports Designer.
 
-## Làm được gì
+RptKit is not an SAP product and is not affiliated with SAP. Crystal Reports is a trademark of SAP.
 
-- **Thiết kế trực quan:** kéo thả, đổi cỡ, sửa chữ; thêm text, đường kẻ, khung, hình.
-- **Dữ liệu:** công thức, điều kiện lọc, sắp xếp, nhóm, tổng cộng, running total, parameter, subreport, đổi file schema hoặc kết nối SQL/ODBC.
-- **Xem trước:** bằng dữ liệu giả, file XML hoặc kết nối của report; lưu ra PDF.
-- **Sửa nhiều file:** chạy thử trước, sao lưu từng file, khôi phục được cả lần sửa.
-- **MCP server:** cho AI đọc và sửa report trong những thư mục bạn cho phép.
+## Features
 
-Giao diện bằng tiếng Việt.
+- **Visual design:** drag, resize and edit text; add text, lines, boxes and pictures.
+- **Data:** formulas, record selection, sorting, groups, summaries, running totals, parameters, subreports, changing the schema file or the SQL/ODBC connection.
+- **Preview:** with sample data, an XML file or the report's connection; save as PDF.
+- **Batch edit:** dry run first, a backup of every file, and a whole run can be restored.
+- **MCP server:** lets an AI read and edit reports in the folders you allow.
+- **English and Vietnamese** interface.
 
-## Yêu cầu
+## Requirements
 
 - Windows
-- Orca 1.4.248 trở lên
-- SAP Crystal Reports runtime for .NET Framework, bản 64-bit (13.0.4000)
+- Orca 1.4.248 or later
+- SAP Crystal Reports runtime for .NET Framework, 64-bit (13.0.4000)
 
-## Cài
+## Install
 
 ```
 orca plugin install annt13/RptKit
 ```
 
-Orca in ra quyền plugin cần và lệnh kèm `--approve`. Đọc rồi chạy lệnh đó, sau đó mở một file `.rpt`.
+Orca prints the access the plugin needs and a command with `--approve`. Read it, run that command, then open a `.rpt` file.
 
-Plugin chạy mã với quyền tài khoản Windows của bạn. Nên giữ một bản sao của report trước khi thử lần đầu.
+The plugin runs code with the access of your Windows account. Keep a copy of your report before trying it for the first time.
 
-## Tài liệu
+## Documentation
 
-- [Cách dùng, MCP và các giới hạn](plugin/README.md)
-- [Quyết định giao diện](DESIGN.md)
+- [Usage, MCP and limitations](plugin/README.md)
+- [Design decisions](DESIGN.md) (Vietnamese)
 
-## Phát triển
+## Development
 
-| Thư mục | Nội dung |
+| Folder | Contents |
 |---|---|
-| `ui/` | Mã nguồn giao diện (React, Tailwind, Vite) |
-| `plugin/` | Plugin: worker, MCP server, chương trình gọi Crystal SDK (`host/`), test |
+| `ui/` | Interface source (React, Tailwind, Vite) |
+| `plugin/` | The plugin: worker, MCP server, the program that calls the Crystal SDK (`host/`), tests |
 
 ```
 cd ui
@@ -51,8 +52,8 @@ powershell -File plugin\host\build.ps1
 orca plugin dev load plugin
 ```
 
-Nhánh `release` và các tag `vX.Y.Z` chứa nội dung `plugin/` kèm file đã build; Orca cài từ đó.
+The `release` branch and the `vX.Y.Z` tags hold the contents of `plugin/` with the built files; Orca installs from them.
 
-## Giấy phép
+## License
 
 [MIT](LICENSE)

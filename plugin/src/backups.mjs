@@ -5,6 +5,7 @@ import { createHash } from 'node:crypto'
 import { mkdir, readFile, readdir, rename, rm, stat, writeFile } from 'node:fs/promises'
 import { homedir } from 'node:os'
 import { join } from 'node:path'
+import { t } from './lang.mjs'
 
 const KEEP = 10
 const REMEMBER = 20000
@@ -96,7 +97,7 @@ export function createBackups(root) {
     async read(bytes, file) {
       await load()
       const history = index.get(hashOf(bytes))
-      if (!history || !(await files(history)).includes(file)) throw new Error('Không tìm thấy bản sao lưu.')
+      if (!history || !(await files(history)).includes(file)) throw new Error(t('Không tìm thấy bản sao lưu.', 'Backup not found.'))
       return readFile(join(root, history, file))
     }
   }

@@ -15,7 +15,7 @@ partial class Doc {
   }
   RunningTotalField FindRunning(string name) {
     var r = RunningTotals().FirstOrDefault(x => x.Name == name);
-    if (r == null) throw new Exception("Không tìm thấy running total #" + name + ".");
+    if (r == null) throw new Exception(T("Không tìm thấy running total #", "Running total not found: #") + name + ".");
     return r;
   }
 
@@ -70,7 +70,7 @@ partial class Doc {
     foreach (var r in RunningTotals())
       foreach (var c in new[] { r.EvaluateCondition, r.ResetCondition })
         if (c is ISCRGroup && GroupNumber((ISCRGroup)c) == index)
-          throw new Exception("Running total #" + r.Name + " đang tính theo nhóm này. Hãy sửa hoặc xóa running total đó trước.");
+          throw new Exception(T("Running total #" + r.Name + " đang tính theo nhóm này. Hãy sửa hoặc xóa running total đó trước.", "Running total #" + r.Name + " is based on this group. Edit or delete that running total first."));
   }
 
   // ---- changes ----
@@ -82,42 +82,42 @@ partial class Doc {
   ISCRField RequireSummarized(string ds, CrSummaryOperationEnum how) {
     var f = RequireField(ds);
     var form = f.FormulaForm;
-    if (form.StartsWith("{?") || form.StartsWith("{#")) throw new Exception("Running total chỉ tính trên field dữ liệu hoặc công thức.");
+    if (form.StartsWith("{?") || form.StartsWith("{#")) throw new Exception(T("Running total chỉ tính trên field dữ liệu hoặc công thức.", "A running total can only summarize database fields or formulas."));
     if (form.StartsWith("{@") && UsesTotals("{@" + form.Substring(2), new HashSet<string>(StringComparer.OrdinalIgnoreCase)))
-      throw new Exception("Công thức " + form + " được tính lúc in (dùng tổng, running total…) nên không làm running total trên nó được.");
-    if (Totalling.Contains(how) && !IsNumber(f.Type)) throw new Exception("Chỉ tính tổng hoặc trung bình được với field kiểu số.");
+      throw new Exception(T("Công thức " + form + " được tính lúc in (dùng tổng, running total…) nên không làm running total trên nó được.", "Formula " + form + " is evaluated while printing (it uses summaries, running totals…), so it cannot be summarized by a running total."));
+    if (Totalling.Contains(how) && !IsNumber(f.Type)) throw new Exception(T("Chỉ tính tổng hoặc trung bình được với field kiểu số.", "Only number fields can be summed or averaged."));
     if (Ordering.Contains(how) && !(IsNumber(f.Type) || IsDate(f.Type) || f.Type == CrFieldValueTypeEnum.crFieldValueTypeTimeField || f.Type == CrFieldValueTypeEnum.crFieldValueTypeStringField))
-      throw new Exception("Lớn nhất, nhỏ nhất chỉ dùng được với số, ngày, giờ hoặc chữ.");
-    if (!data.SummaryFieldController.CanSummarizeOn(f)) throw new Exception("Không tính được trên " + form + ".");
+      throw new Exception(T("Lớn nhất, nhỏ nhất chỉ dùng được với số, ngày, giờ hoặc chữ.", "Maximum and minimum work only on numbers, dates, times or text."));
+    if (!data.SummaryFieldController.CanSummarizeOn(f)) throw new Exception(T("Không tính được trên " + form + ".", "Cannot summarize " + form + "."));
     return f;
   }
 
   /** Checks a condition now; the returned action puts it on a running total, finding its field or group again then. */
   Action<RunningTotalField> RunningCondition(Dict c, bool reset, string self) {
     var type = (CrRunningTotalConditionEnum)Convert.ToInt32(c["t"]);
-    var what = reset ? "Đặt lại" : "Tính";
+    var what = reset ? T("Đặt lại", "Reset") : T("Tính", "Evaluate");
     Func<object> find = () => null;
     switch (type) {
       case CrRunningTotalConditionEnum.crRunningTotalConditionNoCondition: break;
       case CrRunningTotalConditionEnum.crRunningTotalConditionOnChangeOfField: {
-        if (!c.ContainsKey("ds") || string.IsNullOrEmpty((string)c["ds"])) throw new Exception(what + " khi field đổi: hãy chọn field.");
+        if (!c.ContainsKey("ds") || string.IsNullOrEmpty((string)c["ds"])) throw new Exception(what + T(" khi field đổi: hãy chọn field.", " on change of field: choose a field."));
         var ds = RequireField((string)c["ds"]).FormulaForm;
-        if (ds.StartsWith("{?") || ds.StartsWith("{#")) throw new Exception(what + " khi field đổi: hãy chọn field dữ liệu hoặc công thức.");
+        if (ds.StartsWith("{?") || ds.StartsWith("{#")) throw new Exception(what + T(" khi field đổi: hãy chọn field dữ liệu hoặc công thức.", " on change of field: choose a database field or a formula."));
         find = () => RequireField(ds);
         break;
       }
       case CrRunningTotalConditionEnum.crRunningTotalConditionOnChangeOfGroup: {
         var i = Int(c, "group", -1);
-        if (i < 0 || i >= data.DataDefinition.Groups.Count) throw new Exception(what + " khi đổi nhóm: hãy chọn một nhóm của report.");
+        if (i < 0 || i >= data.DataDefinition.Groups.Count) throw new Exception(what + T(" khi đổi nhóm: hãy chọn một nhóm của report.", " on change of group: choose a group of the report."));
         find = () => data.DataDefinition.Groups[i];
         break;
       }
       case CrRunningTotalConditionEnum.crRunningTotalConditionOnFormula: {
         var text = c.ContainsKey("formula") ? (string)c["formula"] ?? "" : "";
-        var error = string.IsNullOrWhiteSpace(text) ? "Hãy nhập công thức." : CheckText(text)
-          ?? (CheckText("if (" + text.TrimEnd().TrimEnd(';') + "\n) then 1 else 0") == null ? null : "Công thức phải cho kết quả đúng hoặc sai, ví dụ: {Table.SoTien} > 0");
-        if (error == null && Names(text, "{#" + self + "}")) error = "Công thức không được dùng chính running total này.";
-        if (error != null) throw new Exception("Công thức " + what.ToLowerInvariant() + ": " + error);
+        var error = string.IsNullOrWhiteSpace(text) ? T("Hãy nhập công thức.", "Enter a formula.") : CheckText(text)
+          ?? (CheckText("if (" + text.TrimEnd().TrimEnd(';') + "\n) then 1 else 0") == null ? null : T("Công thức phải cho kết quả đúng hoặc sai, ví dụ: {Table.SoTien} > 0", "The formula must give true or false, for example: {Table.Amount} > 0"));
+        if (error == null && Names(text, "{#" + self + "}")) error = T("Công thức không được dùng chính running total này.", "The formula cannot use this running total itself.");
+        if (error != null) throw new Exception(T("Công thức " + what.ToLowerInvariant(), what + " formula") + ": " + error);
         find = () => Condition(text);
         break;
       }
@@ -154,7 +154,7 @@ partial class Doc {
         var now = RunningTotals().FirstOrDefault(r => r.Name == name);
         if (right(now) && before.SequenceEqual(RunningTotals().Where(r => r.Name != name).Select(Describe))) return;
         step.Undo();
-        throw new Exception("Crystal không lưu đúng running total #" + name + ", nên report được giữ như cũ.");
+        throw new Exception(T("Crystal không lưu đúng running total #" + name + ", nên report được giữ như cũ.", "Crystal did not save running total #" + name + " correctly, so the report was left as it was."));
       },
       Undo = step.Undo
     };
@@ -168,7 +168,7 @@ partial class Doc {
     var name = ((string)op["name"] ?? "").Trim();
     if (kind == "runningDelete") {
       var form = FindRunning(name).FormulaForm;
-      var inUse = form + " đang được dùng trên report. Hãy xóa các field, công thức và điều kiện dùng nó trước.";
+      var inUse = form + T(" đang được dùng trên report. Hãy xóa các field, công thức và điều kiện dùng nó trước.", " is used on the report. Delete the fields, formulas and conditions that use it first.");
       if (Names(Usage(), form)) throw new Exception(inUse);
       return CheckedRunning(touched, name, () => {
         // Some uses (conditions Usage() does not read) only show in the count, which is right in a report just opened.
@@ -182,15 +182,15 @@ partial class Doc {
     var add = kind == "runningAdd";
     RunningTotalField old = null;
     if (add) {
-      if (!Regex.IsMatch(name, "^[A-Za-z_][A-Za-z0-9_]*$")) throw new Exception("Tên running total chỉ gồm chữ không dấu, số và dấu _, không bắt đầu bằng số.");
-      if (RunningTotals().Any(x => string.Equals(x.Name, name, StringComparison.OrdinalIgnoreCase))) throw new Exception("Đã có running total tên " + name + ".");
+      if (!Regex.IsMatch(name, "^[A-Za-z_][A-Za-z0-9_]*$")) throw new Exception(T("Tên running total chỉ gồm chữ không dấu, số và dấu _, không bắt đầu bằng số.", "A running total name may hold only unaccented letters, digits and _, and cannot start with a digit."));
+      if (RunningTotals().Any(x => string.Equals(x.Name, name, StringComparison.OrdinalIgnoreCase))) throw new Exception(T("Đã có running total tên ", "There is already a running total named ") + name + ".");
     } else old = FindRunning(name);
 
     // Only what was sent changes; an old running total keeps the rest exactly as it was.
     var how = op.ContainsKey("how") ? (CrSummaryOperationEnum)Convert.ToInt32(op["how"]) : add ? CrSummaryOperationEnum.crSummaryOperationSum : old.Operation;
     var newSource = add || op.ContainsKey("ds") && (old.SummarizedField == null || (string)op["ds"] != old.SummarizedField.FormulaForm);
     var newHow = add || how != old.Operation;
-    if (newHow && !Totalling.Contains(how) && !Ordering.Contains(how) && !Counting.Contains(how)) throw new Exception("Không hỗ trợ phép tính này.");
+    if (newHow && !Totalling.Contains(how) && !Ordering.Contains(how) && !Counting.Contains(how)) throw new Exception(T("Không hỗ trợ phép tính này.", "This summary operation is not supported."));
     string ds = null;
     if (newSource || newHow) ds = RequireSummarized(newSource ? (string)op["ds"] : old.SummarizedField.FormulaForm, how).FormulaForm;
     var evaluate = op.ContainsKey("eval") ? RunningCondition((Dict)op["eval"], false, name) : null;
