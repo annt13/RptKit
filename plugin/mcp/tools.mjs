@@ -301,7 +301,7 @@ export async function createTools(roots, log) {
       async run({ report }) {
         const r = get(report)
         if (!r.dirty) return { saved: false, message: 'Không có thay đổi nào để lưu.' }
-        if (await unsaved.holds(r.session.hash)) throw new Error('File này đang mở trong Crystal Report Editor với sửa chưa lưu. Hãy lưu hoặc đóng tab đó trước.')
+        if (await unsaved.holds(r.session.hash)) throw new Error('File này đang mở trong RptKit với sửa chưa lưu. Hãy lưu hoặc đóng tab đó trước.')
         await r.session.save()
         r.dirty = false
         return { saved: true, file: roots.show(r.session.path) }

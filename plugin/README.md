@@ -1,19 +1,23 @@
-# Crystal Report Editor cho Orca
+# RptKit: sửa file Crystal Reports trong Orca
 
 Mở và sửa file `.rpt` ngay trong tab editor của Orca; sửa hàng loạt nhiều file; cho AI sửa report qua MCP.
 
+RptKit không phải sản phẩm của SAP và không liên kết với SAP. Crystal Reports là nhãn hiệu của SAP.
+
 **Cần có:** Windows và SAP Crystal Reports runtime for .NET Framework, bản 64-bit (13.0.4000).
+
+Trong các lệnh dưới đây, `<repo>` là thư mục bạn tải mã nguồn này về.
 
 ## Cài
 ```
-orca plugin dev load E:\Projects\Crystal-Report-Editor\plugin
+orca plugin dev load <repo>\plugin
 ```
 Orca in ra quyền plugin cần và lệnh kèm `--approve`. Đọc rồi chạy lệnh đó.
 
 ## Sửa giao diện
-Mã nguồn giao diện nằm ở `E:\Projects\Crystal-Report-Editor\ui` (React 19, shadcn/ui, Tailwind 4, Vite), **ngoài** thư mục plugin, vì Orca tính mọi file trong thư mục plugin vào giới hạn 50 MB (riêng `node_modules` đã vượt).
+Mã nguồn giao diện nằm ở `<repo>\ui` (React 19, shadcn/ui, Tailwind 4, Vite), **ngoài** thư mục plugin, vì Orca tính mọi file trong thư mục plugin vào giới hạn 50 MB (riêng `node_modules` đã vượt).
 ```
-cd E:\Projects\Crystal-Report-Editor\ui
+cd <repo>\ui
 npm install          # lần đầu
 npm run dev          # build lại mỗi khi lưu file; Orca tự nạp lại, đóng rồi mở lại tab .rpt
 npm run build        # build một lần ra plugin\dist\main.js
@@ -66,9 +70,9 @@ Nút **Sửa nhiều file** trên thanh công cụ: chọn thư mục (gồm th�
 
 ## MCP cho AI sửa report
 ```
-claude mcp add --scope user crystal-reports -- node E:\Projects\Crystal-Report-Editor\plugin\mcp\server.mjs --root D:\BaoCao
+claude mcp add --scope user crystal-reports -- node <repo>\plugin\mcp\server.mjs --root <thư mục report>
 ```
-Hoặc trong `.mcp.json`: `{ "mcpServers": { "crystal-reports": { "command": "node", "args": ["E:\\Projects\\Crystal-Report-Editor\\plugin\\mcp\\server.mjs", "--root", "D:\\BaoCao"] } } }`
+Hoặc trong `.mcp.json`: `{ "mcpServers": { "crystal-reports": { "command": "node", "args": ["<repo>\\plugin\\mcp\\server.mjs", "--root", "<thư mục report>"] } } }`
 - Người dùng tự đăng ký; plugin không sửa cấu hình. Cần build host trước. Thư mục lớn chạy thử lâu: tăng `MCP_TOOL_TIMEOUT` (mili giây).
 - 13 công cụ: liệt kê, mở, đọc, tìm, sửa (một lần gọi là một bước hoàn tác), kiểm tra công thức, hoàn tác/làm lại, xem trước một trang, lưu, đóng, chạy thử/áp dụng/khôi phục hàng loạt. Sửa được cả thiết lập trang, xoay chữ và running total.
 - Chỉ đụng file trong các thư mục `--root`. Sửa nằm trong bộ nhớ tới khi lưu.
