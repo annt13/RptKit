@@ -102,7 +102,8 @@ function receive(line) {
     return
   }
   if (id === undefined) {
-    if (method === 'notifications/cancelled') running.get(params.requestId)?.abort()
+    // Anything may arrive here, null included: a notification must never end the process.
+    if (method === 'notifications/cancelled') running.get(params?.requestId)?.abort()
     return
   }
   if ((typeof id !== 'string' && typeof id !== 'number') || typeof params !== 'object' || params === null) return write({ id: null, error: { code: -32600, message: 'Invalid Request' } })

@@ -1,8 +1,8 @@
 // Regression tests for the findings of the review of the merged branch. Works on copies only.
-// node test/review.mjs <folder of reports> [section ...]   Sections: b1 s1 s2 s3
+// node test/review.mjs <folder of reports> [section ...]   Sections: b1 s1 s2 s3 m1 m2 m3 m4 m5
 // INSPECT=<rpt-host.exe> reads reports back with that build, so that this file can also judge an older one.
 import { spawn } from 'node:child_process'
-import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync } from 'node:fs'
+import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
 import fsp from 'node:fs/promises'
 import { syncBuiltinESMExports } from 'node:module'
 import { tmpdir } from 'node:os'
@@ -10,7 +10,9 @@ import { join, resolve } from 'node:path'
 import { createInterface } from 'node:readline'
 import { fileURLToPath } from 'node:url'
 import { createBackups } from '../src/backups.mjs'
-import { createBatch } from '../src/batch.mjs'
+import { createBatch, listFiles } from '../src/batch.mjs'
+import { createBatchPanel } from '../src/batch-panel.mjs'
+import { createUnsaved } from '../src/unsaved.mjs'
 import { Session, createWorkspace } from '../src/session.mjs'
 
 const reports = resolve(process.argv[2])
@@ -74,6 +76,30 @@ async function edit(path, work, save = false) {
     await host.stop()
     workspace.remove()
   }
+}
+
+/** The worker side of the dialog, with its own backups and three copies of one report. */
+function panelOn(name) {
+  process.env.ORCA_RPT_BACKUPS = join(work, `${name}-panel`, 'backups')
+  const dir = copies(name)
+  for (const f of ['a.rpt', 'b.rpt', 'c.rpt']) copyFileSync(join(reports, 'BaoCaoI.rpt'), join(dir, f))
+  const panel = createBatchPanel(() => {})
+  /** Sends one request and, when it starts a run, follows it to the end. */
+  const ask = async (action, args = {}) => {
+    const answer = await panel.handle({ action, ...args })
+    if (answer.error) throw new Error(answer.error)
+    if (answer.job === undefined) return answer
+    for (;;) {
+      const status = await panel.handle({ action: 'status', job: answer.job })
+      if (status.running) { await new Promise((r) => setTimeout(r, 100)); continue }
+      if (status.error) throw new Error(status.error)
+      if (action === 'dry') ask.dryJob = answer.job
+      ask.last = { ...status, job: answer.job }
+      return status
+    }
+  }
+  const sup = (f) => !readFileSync(join(dir, f)).equals(readFileSync(join(reports, 'BaoCaoI.rpt')))
+  return { panel, ask, dir, sup }
 }
 
 const sections = {
@@ -164,6 +190,72 @@ const sections = {
     let index = ''
     try { index = readFileSync(join(root, 'index.json'), 'utf8') } catch {}
     check('and the next one still writes the index', JSON.parse(index || '[]').length === 2, index)
+  },
+
+  /** M1: a malformed notification must not end the MCP server. */
+  async m1() {
+    const server = spawn(process.execPath, [fileURLToPath(new URL('../mcp/server.mjs', import.meta.url)), '--root', copies('mcp')], { stdio: ['pipe', 'pipe', 'ignore'] })
+    const lines = createInterface({ input: server.stdout })[Symbol.asyncIterator]()
+    for (const params of ['null', '5', '"x"', '[]']) server.stdin.write(`{"jsonrpc":"2.0","method":"notifications/cancelled","params":${params}}\n`)
+    server.stdin.write('{"jsonrpc":"2.0","id":1,"method":"ping"}\n')
+    const answer = await Promise.race([lines.next().then((l) => l.value), new Promise((r) => setTimeout(r, 10_000))])
+    check('the server answers after malformed notifications', answer && JSON.parse(answer).id === 1, answer ?? 'no answer')
+    server.stdin.end()
+    server.kill()
+  },
+
+  /** M2: a name pattern with many stars must not freeze the process. */
+  async m2() {
+    const dir = copies('names')
+    writeFileSync(join(dir, `${'a'.repeat(40)}.rpt`), '')
+    writeFileSync(join(dir, 'Bao cao 1.rpt'), '')
+    const started = Date.now()
+    const found = await listFiles(dir, { pattern: `${'*a'.repeat(9)}*b` })
+    check('many stars against a long name answer at once', found.length === 0 && Date.now() - started < 2000, `${Date.now() - started} ms`)
+    const names = async (pattern) => (await listFiles(dir, { pattern })).length
+    check('* and ? still match as before', [await names('bao*'), await names('Bao cao ?.rpt'), await names('*.rpt'), await names('Bao?.rpt'), await names('*cao*1*')].join() === '1,1,2,0,1')
+  },
+
+  /** M3: the number of skipped items is not cut with the list. */
+  async m3() {
+    let file
+    for (const f of readdirSync(reports).filter((f) => f.endsWith('.rpt')).slice(0, 200)) {
+      const models = await inspect(join(reports, f)).catch(() => null)
+      if (models?.[0].objects.filter((o) => o.font === undefined).length > 45) { file = f; break }
+    }
+    const dir = copies('many', file)
+    const row = (await batch('many').dryRun({ folder: dir, changes: [{ type: 'props', match: '*', set: { b: true } }] })).rows[0]
+    check('more than 40 skipped items are all counted', row.skipped > 45 && row.notes.length <= 41 && /nữa không liệt kê/.test(row.notes.at(-1)), [file, row.skipped, row.notes.length])
+  },
+
+  /** M4 and M5, through the requests the editor makes. */
+  async m4() {
+    const { panel, ask, dir, sup } = panelOn('left')
+    const changes = [{ type: 'props', match: '*', set: { sup: true } }]
+    const other = copies('other', 'BaoCaoI.rpt')
+    await ask('dry', { folder: other, changes })
+    const before = await ask('apply', { job: ask.dryJob })
+    const dry = await ask('dry', { folder: dir, changes })
+    const unticked = dry.rows.findIndex((r) => r.file === 'b.rpt')
+    await ask('restore', { batchId: before.batchId }) // another tab: its rows replace the job's
+    const applied = await ask('apply', { job: ask.dryJob, without: [unticked] })
+    check('an unticked file stays unticked after another run', applied.rows.map((r) => r.file).sort().join() === 'a.rpt,c.rpt' && !sup('b.rpt'), applied.rows.map((r) => [r.file, r.status]))
+    await panel.stop()
+  },
+
+  async m5() {
+    const { panel, ask, dir } = panelOn('held')
+    const unsaved = createUnsaved(process.env.ORCA_RPT_BACKUPS)
+    const bytes = readFileSync(join(dir, 'a.rpt'))
+    await unsaved.opened('gone-tab', bytes, true)
+    await unsaved.changed('gone-tab', Buffer.from('edited in the tab'))
+    const changes = [{ type: 'props', match: '*', set: { sup: true } }]
+    const held = await ask('dry', { folder: dir, pattern: 'a.rpt', changes })
+    check('a file a tab holds is skipped and can be released', held.rows[0].status === 'skip' && held.rows[0].held === true, held.rows[0])
+    await ask('release', { job: ask.dryJob, i: 0 })
+    const free = await ask('dry', { folder: dir, pattern: 'a.rpt', changes })
+    check('once released it is changed', free.rows[0].status === 'change', free.rows[0])
+    await panel.stop()
   },
 
   /** B1: a batch font or size change touches only the runs that match, and says so. */

@@ -14,7 +14,25 @@ const HELD = 'Đang mở trong editor và có sửa chưa lưu.'
 
 // ---- choosing files ----
 
-const wildcard = (pattern) => new RegExp(`^${pattern.replace(/[.+^${}()|[\]\\]/g, '\\$&').replace(/\*/g, '.*').replace(/\?/g, '.')}$`, 'i')
+/** `*` and `?` matched by hand: as a regular expression a few stars against a long name take minutes. */
+function wildcard(pattern) {
+  const fold = (s) => s.normalize('NFC').toLowerCase()
+  const p = fold(pattern)
+  return {
+    test(name) {
+      const s = fold(name)
+      let i = 0, j = 0, star = -1, from = 0
+      while (i < s.length) {
+        if (p[j] === '*') { star = j++; from = i }
+        else if (j < p.length && (p[j] === '?' || p[j] === s[i])) { i++; j++ }
+        else if (star >= 0) { j = star + 1; i = ++from } // let the last star take one more
+        else return false
+      }
+      while (p[j] === '*') j++
+      return j === p.length
+    }
+  }
+}
 
 /** Report files under `folder`. Links and junctions are not followed. */
 export async function listFiles(folder, { pattern = '*.rpt', recursive = true } = {}) {
