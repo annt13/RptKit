@@ -17,7 +17,7 @@ orca plugin install annt13/RptKit
 Orca prints the access the plugin needs and a command with `--approve`. Read it, then run that command.
 
 ## Install from source
-Build the interface and the host first (see below), then:
+Build the interface first (see below), then:
 ```
 orca plugin dev load <repo>\plugin
 ```
@@ -30,7 +30,7 @@ npm install          # first time only
 npm run dev          # rebuild on every save; close and reopen the .rpt tab
 npm run build        # build once into plugin\dist\main.js
 npm run typecheck    # must report no errors
-powershell -File ..\plugin\host\build.ps1   # builds plugin\bin\rpt-host.exe
+powershell -File ..\plugin\host\build.ps1   # builds plugin\bin\rpt-host.exe for the tests; the plugin builds its own copy on first use
 ```
 Interface texts are in `ui/src/i18n/` (`vi.ts`, `en.ts`). Messages from the backend use `t(vi, en)` in `src/lang.mjs` and `T(vi, en)` in the host.
 
@@ -57,7 +57,7 @@ claude mcp add --scope user crystal-reports -- node <repo>\plugin\mcp\server.mjs
 ```
 Or in `.mcp.json`: `{ "mcpServers": { "crystal-reports": { "command": "node", "args": ["<repo>\\plugin\\mcp\\server.mjs", "--root", "<report folder>"] } } }`
 - Messages are in English; add `--lang vi` or set `RPTKIT_LANG=vi` for Vietnamese.
-- You register the server yourself; the plugin does not change your settings. The host must be built.
+- You register the server yourself; the plugin does not change your settings.
 - 13 tools: list, open, read, find, edit, check a formula, undo/redo, preview a page, save, close, and batch dry run/apply/restore.
 - Only files under the `--root` folders are touched. Edits stay in memory until saved.
 - Not available: changing database connections, previewing with real data, server names, connection strings, user names, printer names, full schema paths and parameter defaults.

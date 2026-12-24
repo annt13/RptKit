@@ -1,16 +1,14 @@
-// One bin/rpt-host.exe behind stdin/stdout, shared by the editor's worker, the batch engine and the MCP server.
+// One rpt-host.exe behind stdin/stdout, shared by the editor's worker, the batch engine and the MCP server.
 import { spawn } from 'node:child_process'
-import { existsSync } from 'node:fs'
 import { createInterface } from 'node:readline'
-import { fileURLToPath } from 'node:url'
+import { hostExe } from './build.mjs'
 import { getLang, t } from './lang.mjs'
-
-export const exe = fileURLToPath(new URL('../bin/rpt-host.exe', import.meta.url))
 
 /** One rpt-host.exe, started on first use and again after it stops. */
 export class Host {
   child = null
   nextId = 0
+  stops = 0
   waiting = new Map()
 
   /** `env`: extra variables, such as a private TEMP for the host's working copies. */
@@ -18,9 +16,7 @@ export class Host {
     this.env = env
   }
 
-  start(log) {
-    if (process.platform !== 'win32') throw new Error(t('Crystal Reports chỉ chạy trên Windows.', 'Crystal Reports runs on Windows only.'))
-    if (!existsSync(exe)) throw new Error(t('Thiếu bin/rpt-host.exe. Chạy host/build.ps1.', 'bin/rpt-host.exe is missing. Run host/build.ps1.'))
+  start(exe, log) {
     const child = spawn(exe, { windowsHide: true, stdio: ['pipe', 'pipe', 'pipe'], env: { ...process.env, ...this.env } })
     this.child = child
     createInterface({ input: child.stdout }).on('line', (line) => {
@@ -40,8 +36,14 @@ export class Host {
     child.on('exit', (code) => ended(t(`mã ${code}`, `code ${code}`)))
   }
 
-  send(log, cmd, args, timeoutMs = 0) {
-    if (!this.child) this.start(log)
+  async send(log, cmd, args, timeoutMs = 0) {
+    if (!this.child) {
+      const stops = this.stops
+      const exe = await hostExe()
+      // Stopped while the program was being built: starting it now would leave it running.
+      if (stops !== this.stops) return { error: t('Crystal đã dừng.', 'Crystal was stopped.'), crashed: true }
+      if (!this.child) this.start(exe, log)
+    }
     const child = this.child
     return new Promise((resolve) => {
       const id = ++this.nextId
@@ -52,6 +54,7 @@ export class Host {
   }
 
   async stop() {
+    this.stops++
     const child = this.child
     this.child = null
     if (!child) return
