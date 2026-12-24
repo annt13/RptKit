@@ -144,13 +144,16 @@ partial class Doc {
 
   /// Makes a change, saves it and reads it back before calling it done. The SDK often accepts a change
   /// and only fails, or quietly drops something, when saving. Undo returns to the copy saved before.
-  Step Structural(Touched touched, bool keepObjects, Action change, Action verify = null) {
+  /// SDK bug: removing a subreport that was opened (GetSubreport) corrupts memory, and closing the report or
+  /// undoing then kills this process. `dropsSubreport` makes the change on a copy read afresh, where none was.
+  Step Structural(Touched touched, bool keepObjects, Action change, Action verify = null, bool dropsSubreport = false) {
     touched.Full = true;
     string snapshot = null;
     return new Step {
       Do = () => {
         snapshot = TempReport();
         Save(snapshot);
+        if (dropsSubreport) Load(snapshot);
         var trial = TempReport();
         try {
           var bad = BadFormulas();
@@ -234,11 +237,10 @@ partial class Doc {
       }
       case "groupDelete": {
         var index = GroupIndex(op);
-        // SDK bug: removing a subreport corrupts memory, and these sections go with the group.
-        if (GroupSections(index).SelectMany(s => s.ReportObjects.Cast<ISCRReportObject>()).Any(o => o.Kind == CrReportObjectKindEnum.crReportObjectKindSubreport))
-          throw new Exception(T("Vùng đầu/cuối của nhóm này có subreport, Crystal SDK sẽ bị lỗi khi xóa. Hãy chuyển subreport đi bằng Crystal Designer trước.", "This group's header or footer holds a subreport, and the Crystal SDK fails when deleting it. Move the subreport in Crystal Designer first."));
         RequireGroupFree(index);
-        return Structural(touched, false, () => data.GroupController.Remove(data.DataDefinition.Groups[index]));
+        // The group's sections go with it, and any subreport in them.
+        var subreports = GroupSections(index).SelectMany(s => s.ReportObjects.Cast<ISCRReportObject>()).Any(o => o.Kind == CrReportObjectKindEnum.crReportObjectKindSubreport);
+        return Structural(touched, false, () => data.GroupController.Remove(data.DataDefinition.Groups[index]), null, subreports);
       }
       case "summary": return PlanSummary(op, touched, added);
       case "paramAdd": case "paramEdit": return PlanParameter(op, touched);

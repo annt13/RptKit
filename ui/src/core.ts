@@ -783,7 +783,11 @@ export const addSection = (after: string) => edit([{ op: 'addSection', after, h:
 export const deleteSection = (name: string) => edit([{ op: 'deleteSection', name }], () => { state.section = null; emit() })
 
 // ---- commands ----
-export const remove = () => edit(chosen().map((o) => ({ op: 'delete', name: o.name })))
+export const remove = () => {
+  const gone = chosen()
+  const ops = gone.map((o) => ({ op: 'delete', name: o.name }))
+  return gone.some((o) => o.sub) ? slowEdit(ops) : edit(ops) // the host saves and reads back to drop a subreport
+}
 export const duplicate = () => edit(chosen().filter((o) => !isDrawing(o) || o.sec === o.sec2).map((o) => {
   const p = movedTo(o, 120, 120)
   return { op: 'add', copy: o.name, sec: o.sec, x: p.x, y: p.y }
