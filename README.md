@@ -66,7 +66,7 @@ Or in `.mcp.json`: `{ "mcpServers": { "crystal-reports": { "command": "node", "a
 Kept in `%LOCALAPPDATA%\OrcaCrystalReport\backups`: the first version of each report and the 9 latest.
 
 ## Limitations of the Crystal SDK
-- Subreports cannot be deleted (the SDK crashes); suppress them instead.
+- Deleting a subreport, or a group whose header or footer holds one, saves a temporary copy and reads it back first, because the SDK crashes when a subreport that was opened is deleted. It takes longer than other deletions.
 - A field whose formula does not compile on this machine (missing field or barcode UFL) is locked, because Crystal cannot save changes there.
 - Running total text objects, pictures, subreports and cross-tabs can only move within their section.
 - "Place on page" for a running total makes a text object, which takes no number format; use "Place as field" when you need one. A running total cannot be renamed, or deleted while it is used.
@@ -74,7 +74,7 @@ Kept in `%LOCALAPPDATA%\OrcaCrystalReport\backups`: the first version of each re
 - Formulas and parameters cannot be renamed. Only unused formulas can be deleted.
 - Conditional font colour works on fields only.
 - Only empty sections can be deleted, and each area keeps at least one.
-- A group cannot be deleted when that would break a formula, or when its header or footer holds a subreport.
+- A group cannot be deleted when that would break a formula.
 - Preset value ranges and custom-range groups are read only.
 - Changing the schema needs a file on this machine with every column in use. Batch edit and MCP do not change the schema of a report that uses a database connection.
 - Changing connections has not been tried against a real SQL Server. Command and stored procedure tables cannot be reconnected. Connection strings with UID/PWD are refused because they would be stored in the report.

@@ -110,7 +110,7 @@ Hoặc trong `.mcp.json`: `{ "mcpServers": { "crystal-reports": { "command": "no
 Đổi nhóm, tổng, parameter và schema mất khoảng một giây: host lưu thử rồi mở lại để chắc Crystal giữ được thay đổi, nếu không thì trả report về như cũ và báo lý do.
 
 ## Giới hạn do Crystal SDK
-- Không xóa được subreport (SDK bị sập); dùng Ẩn thay thế.
+- Xóa subreport, hoặc nhóm có subreport ở vùng đầu/cuối, phải lưu ra bản tạm rồi mở lại trước, vì SDK sập khi xóa subreport từng được mở. Thao tác này lâu hơn các lần xóa khác.
 - Field có công thức không biên dịch được trên máy này (thiếu field, thiếu UFL barcode) bị khóa, vì Crystal không lưu được thay đổi ở đó.
 - Ô chữ running total, hình, subreport, cross-tab chỉ di chuyển trong section của nó.
 - Crystal không lưu được field object running total mới, nên "Đặt lên trang" là ô chữ (không định dạng số được); dùng "Đặt dạng field" khi cần định dạng. Không đổi tên được running total; xóa bị từ chối khi còn chỗ dùng, hoặc khi nhóm đang xóa được nó dùng.
@@ -121,7 +121,6 @@ Hoặc trong `.mcp.json`: `{ "mcpServers": { "crystal-reports": { "command": "no
 - Chỉ xóa được section trống, và mỗi vùng phải còn ít nhất một section.
 - SDK làm mất tùy chọn in của các section khác sau khi gỡ một section; host áp lại chúng ngay sau đó.
 - Không xóa được nhóm, đổi được schema… khi việc đó làm hỏng công thức (ví dụ `Sum({x}, {nhóm})`). Sửa công thức trước.
-- Không xóa được nhóm có subreport ở vùng đầu/cuối nhóm (SDK sập khi gỡ subreport).
 - Không đổi tên được parameter. Khoảng giá trị chọn sẵn, nhóm theo khoảng tự đặt: chỉ xem, sửa bằng Designer.
 - Đổi schema cần file có thật trên máy này và đủ các cột đang dùng (chuyển từ SQL/ODBC về XML cần đủ mọi cột). Sửa hàng loạt và MCP không đổi schema của report đang dùng kết nối database.
 - Chưa thử với SQL Server thật: OLE DB và ODBC mới thử qua Access. Khi chỉ đổi server, database hay đăng nhập, bảng giữ nguyên database và schema đã ghi trong report (database trùng tên cũ thì đổi theo); Access và Excel không có schema nên dùng tên bảng. Quy tắc này mới được thử riêng, chưa chạy trên SQL Server. Bảng là câu lệnh SQL hay stored procedure thì không đổi kết nối được. Chuỗi kết nối chứa UID/PWD bị từ chối vì được lưu trong report.

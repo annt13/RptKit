@@ -579,9 +579,8 @@ partial class Doc {
         if (live == null && touched.Objects.Contains(name) && texts != null) return new Step { Do = () => { }, Undo = () => { } };
         if (live == null) throw new Exception(T("Không tìm thấy đối tượng ", "Object not found: ") + name);
         var section = live.SectionName;
-        // SDK bug: once a subreport is removed, closing the report corrupts memory and kills this process.
         if (live.Kind == CrReportObjectKindEnum.crReportObjectKindSubreport)
-          throw new Exception(T("Crystal SDK bị lỗi khi xóa subreport. Hãy dùng Ẩn (Suppress) thay cho xóa.", "The Crystal SDK fails when a subreport is deleted. Suppress it instead."));
+          return Structural(touched, false, () => defs.ReportObjectController.Remove(Find(name)), null, true);
         if (WhyFixed(live) != null) {
           // Crystal would not take this object back intact, so undo returns to a saved copy instead.
           var snapshot = Path.Combine(Path.GetTempPath(), "orca-rpt-" + Guid.NewGuid().ToString("N") + ".rpt");

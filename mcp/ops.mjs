@@ -37,7 +37,7 @@ const ds = str('field in formula form, e.g. {Table.Field}, {@Formula}, {?Paramet
 /** op -> [what it does, its properties, required ones] */
 export const OPS = {
   set: ['Change properties of one object.', { name, props }, ['name', 'props']],
-  delete: ['Delete one object (subreports cannot be deleted: hide them).', { name }, ['name']],
+  delete: ['Delete one object. Deleting a subreport object also removes the subreport inside it.', { name }, ['name']],
   move: ['Move an object to another section.', { name, sec, x: int(), y: int() }, ['name', 'sec', 'x', 'y']],
   add: ['Add a text (text,w,h), a field (ds,w,h), a line or box (shape,x2,y2) or a copy of an object (copy).',
     { sec, x: int(), y: int(), w: int(), h: int(), text: str(), ds, shape: { type: 'string', enum: ['line', 'box'] }, x2: int(), y2: int(), copy: str('name of the object to copy') }, ['sec', 'x', 'y']],
