@@ -22,6 +22,8 @@ Giao diện có tiếng Việt và tiếng Anh, đổi bằng nút **VI/EN** tr�
 - Orca 1.4.248 trở lên
 - SAP Crystal Reports runtime for .NET Framework, bản 64-bit (13.0.4000)
 
+Plugin không chứa file thực thi. Lần dùng đầu nó tự biên dịch chương trình host từ `host/*.cs` bằng trình biên dịch C# có sẵn trong Windows, vào `%LOCALAPPDATA%\RptKit`, nên report đầu tiên mở lâu hơn vài giây.
+
 ## Cài
 
 ```

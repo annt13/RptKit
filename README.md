@@ -21,6 +21,8 @@ RptKit is not an SAP product and is not affiliated with SAP. Crystal Reports is 
 - Orca 1.4.248 or later
 - SAP Crystal Reports runtime for .NET Framework, 64-bit (13.0.4000)
 
+The plugin contains no executable. On first use it compiles its own host program from `host/*.cs` with the C# compiler that ships with Windows, into `%LOCALAPPDATA%\RptKit`, so the first report takes a few seconds longer to open.
+
 ## Install
 
 ```

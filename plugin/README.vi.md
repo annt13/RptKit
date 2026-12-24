@@ -45,7 +45,7 @@ npm run typecheck    # kiểm tra kiểu, phải ra 0 lỗi
 - `src/batch.mjs`, `src/batch-panel.mjs`: sửa nhiều file. `src/unsaved.mjs`: nhớ file nào đang có sửa chưa lưu trong editor
 - `mcp/`: MCP server
 - `src/backups.mjs`: sao lưu bản trước khi sửa vào `%LOCALAPPDATA%\OrcaCrystalReport\backups`
-- `host/RptHost.cs`: gọi Crystal SDK. `host/Data.cs`: lọc, sắp xếp, nhóm, tổng, parameter, schema, subreport. `host/Running.cs`: running total. `host/Page.cs`: thiết lập trang. `host/Source.cs`: kết nối SQL/ODBC và xem trước với dữ liệu thật. `host/Preview.cs`: xem trước, chạy ở tiến trình riêng. Build lại (biên dịch mọi `host/*.cs`): `powershell -File host\build.ps1`
+- `host/RptHost.cs`: gọi Crystal SDK. `host/Data.cs`: lọc, sắp xếp, nhóm, tổng, parameter, schema, subreport. `host/Running.cs`: running total. `host/Page.cs`: thiết lập trang. `host/Source.cs`: kết nối SQL/ODBC và xem trước với dữ liệu thật. `host/Preview.cs`: xem trước, chạy ở tiến trình riêng. Plugin tự biên dịch mọi `host/*.cs` ở lần dùng đầu và sau mỗi lần mã nguồn đổi (`src/build.mjs`). Bản `bin\` cho test: `powershell -ExecutionPolicy Bypass -File host\build.ps1`
 - `test/corpus.mjs`: chạy thử trên bản copy của report thật:
   `node test/corpus.mjs ..\Report 200 0/4` (200 file, phần 1 trong 4 phần chạy song song)
 - `test/preview.mjs`: thử xem trước hàng loạt, cùng tham số như trên
@@ -82,7 +82,7 @@ claude mcp add --scope user crystal-reports -- node <repo>\plugin\mcp\server.mjs
 ```
 Hoặc trong `.mcp.json`: `{ "mcpServers": { "crystal-reports": { "command": "node", "args": ["<repo>\\plugin\\mcp\\server.mjs", "--root", "<thư mục report>"] } } }`
 - MCP trả lời bằng tiếng Anh; thêm `--lang vi` (hoặc đặt `RPTKIT_LANG=vi`) để dùng tiếng Việt.
-- Người dùng tự đăng ký; plugin không sửa cấu hình. Cần build host trước. Thư mục lớn chạy thử lâu: tăng `MCP_TOOL_TIMEOUT` (mili giây).
+- Người dùng tự đăng ký; plugin không sửa cấu hình. Thư mục lớn chạy thử lâu: tăng `MCP_TOOL_TIMEOUT` (mili giây).
 - 13 công cụ: liệt kê, mở, đọc, tìm, sửa (một lần gọi là một bước hoàn tác), kiểm tra công thức, hoàn tác/làm lại, xem trước một trang, lưu, đóng, chạy thử/áp dụng/khôi phục hàng loạt. Sửa được cả thiết lập trang, xoay chữ và running total.
 - Chỉ đụng file trong các thư mục `--root`. Sửa nằm trong bộ nhớ tới khi lưu.
 - **Không có**: đổi kết nối database, xem trước bằng dữ liệu thật, tên server/DSN/chuỗi kết nối/database/user, tên máy in, đường dẫn đầy đủ của schema, giá trị mặc định của parameter. Op mang mật khẩu bị từ chối.
